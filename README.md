@@ -4,11 +4,19 @@
 
 ## Запуск
 
-Требуются JDK 21+, Maven 3.9+ и PostgreSQL 16+. По умолчанию приложение
+Требуются JDK 21+, Maven 3.9+ и PostgreSQL 16+. Redis и MinIO нужны для работы
+соответствующих адаптеров; ffmpeg должен быть доступен в `PATH` для конвертации
+медиа. По умолчанию приложение
 подключается к `jdbc:postgresql://localhost:5432/cloud_storage` с реквизитами
 `cloud_storage/cloud_storage`; их можно переопределить переменными
 `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` и
 `SPRING_DATASOURCE_PASSWORD`.
+
+Адрес Redis задаётся через `SPRING_DATA_REDIS_URL` (по умолчанию
+`redis://localhost:6379`). Настройки MinIO: `MINIO_ENDPOINT`,
+`MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_BUCKET`. Параметры ffmpeg:
+`FFMPEG_EXECUTABLE` и `FFMPEG_TIMEOUT`. Значения MinIO по умолчанию предназначены
+только для локальной разработки.
 
 ```bash
 mvn spring-boot:run
@@ -32,3 +40,5 @@ mvn test
 - `src/main/resources/application.properties` — конфигурация приложения и Actuator.
 - `src/main/resources/db/migration` — версионируемые миграции PostgreSQL.
 - `ru.trkpo.cloudstorage.persistence.entity` — JPA-сущности.
+- `ru.trkpo.cloudstorage.application.port` — порты внешних зависимостей.
+- `ru.trkpo.cloudstorage.infrastructure` — адаптеры MinIO, Redis, ffmpeg и системных провайдеров.
