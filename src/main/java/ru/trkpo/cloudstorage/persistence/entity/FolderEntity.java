@@ -3,8 +3,6 @@ package ru.trkpo.cloudstorage.persistence.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
@@ -18,7 +16,6 @@ import java.util.UUID;
 public class FolderEntity {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -45,6 +42,26 @@ public class FolderEntity {
     private Instant updatedAt;
 
     protected FolderEntity() {
+    }
+
+    public FolderEntity(
+            UUID id,
+            UserEntity owner,
+            FolderEntity parent,
+            String name,
+            String fullPath,
+            long totalSizeBytes,
+            Instant createdAt,
+            Instant updatedAt
+    ) {
+        this.id = id;
+        this.owner = owner;
+        this.parent = parent;
+        this.name = name;
+        this.fullPath = fullPath;
+        this.totalSizeBytes = totalSizeBytes;
+        this.createdAt = createdAt;
+        this.updatedAt = updatedAt;
     }
 
     public UUID getId() {
