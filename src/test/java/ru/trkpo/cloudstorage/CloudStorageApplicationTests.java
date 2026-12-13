@@ -27,6 +27,7 @@ import ru.trkpo.cloudstorage.application.audit.OperationLogService;
 import ru.trkpo.cloudstorage.application.port.CachePort;
 import ru.trkpo.cloudstorage.application.quota.QuotaService;
 import ru.trkpo.cloudstorage.application.quota.StorageQuotaExceededException;
+import ru.trkpo.cloudstorage.application.filesystem.FolderService;
 
 import java.util.Map;
 import java.util.UUID;
@@ -455,6 +456,169 @@ class CloudStorageApplicationTests {
         )).isZero();
         assertThatThrownBy(() -> quotaService.releaseUsedBytes(userId, 1))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void folderCreationAndListingUseVirtualRootAndInvalidateParentCache() {
+        var email = uniqueEmail();
+        var registration = register(email, "secure-pass-1");
+        var userId = UUID.fromString((String) registration.getBody().get("id"));
+        var login = login(email, "secure-pass-1");
+        var headers = new HttpHeaders();
+        headers.setBearerAuth((String) login.getBody().get("accessToken"));
+        var rootUrl = "http://localhost:" + port + "/api/folders";
+        var rootCacheKey = FolderService.cacheKey(userId, null);
+
+        var initialListing = restTemplate.exchange(
+                rootUrl,
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                Map.class
+        );
+        assertThat(initialListing.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(initialListing.getBody()).containsEntry("totalFolders", 0).containsEntry("totalFiles", 0);
+        assertThat(cachePort.get(rootCacheKey)).isPresent();
+
+        var created = restTemplate.exchange(
+                rootUrl,
+                HttpMethod.POST,
+                new HttpEntity<>(Map.of("folderName", "Документы"), headers),
+                Map.class
+        );
+
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(created.getBody())
+                .containsEntry("folderName", "Документы")
+                .containsEntry("fullPath", "/Документы")
+                .containsEntry("parentFolderId", null);
+        var folderId = UUID.fromString((String) created.getBody().get("id"));
+        assertThat(cachePort.get(rootCacheKey)).isEmpty();
+
+        var listing = restTemplate.exchange(
+                rootUrl,
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                Map.class
+        );
+        assertThat(listing.getBody()).containsEntry("totalFolders", 1);
+        var folders = (java.util.List<Map<String, Object>>) listing.getBody().get("folders");
+        assertThat(folders).hasSize(1);
+        assertThat(folders.getFirst())
+                .containsEntry("id", folderId.toString())
+                .containsEntry("folderName", "Документы")
+                .containsEntry("parentFolderId", null);
+
+        var fileId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO files (
+                    id, owner_user_id, name, mime_type, size_bytes, storage_object_key,
+                    is_deleted, created_at, updated_at
+                )
+                VALUES (?, ?, 'monthly-report.pdf', 'application/pdf', 1024, ?, FALSE,
+                        CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, fileId, userId, "test/" + fileId);
+        jdbcTemplate.update("""
+                INSERT INTO link_files_folders (file_id, folder_id, linked_at)
+                VALUES (?, ?, CURRENT_TIMESTAMP)
+                """, fileId, folderId);
+
+        var childListing = restTemplate.exchange(
+                rootUrl + "?parentId=" + folderId,
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                Map.class
+        );
+        assertThat(childListing.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(childListing.getBody()).containsEntry("totalFiles", 1);
+        var files = (java.util.List<Map<String, Object>>) childListing.getBody().get("files");
+        assertThat(files).hasSize(1);
+        assertThat(files.getFirst())
+                .containsEntry("id", fileId.toString())
+                .containsEntry("fileName", "monthly-report")
+                .containsEntry("fileExtension", "pdf")
+                .containsEntry("fileSizeBytes", 1024)
+                .containsEntry("category", "DOCUMENT")
+                .containsEntry("previewStatus", "PENDING")
+                .containsEntry("fullPath", "/Документы/monthly-report.pdf");
+    }
+
+    @Test
+    void folderCreationRejectsCaseInsensitiveFolderAndFileNameConflicts() {
+        var email = uniqueEmail();
+        var registration = register(email, "secure-pass-1");
+        var userId = UUID.fromString((String) registration.getBody().get("id"));
+        var login = login(email, "secure-pass-1");
+        var headers = new HttpHeaders();
+        headers.setBearerAuth((String) login.getBody().get("accessToken"));
+        var url = "http://localhost:" + port + "/api/folders";
+
+        var created = restTemplate.exchange(
+                url,
+                HttpMethod.POST,
+                new HttpEntity<>(Map.of("folderName", "Archive"), headers),
+                Map.class
+        );
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+
+        var folderNameConflict = restTemplate.exchange(
+                url,
+                HttpMethod.POST,
+                new HttpEntity<>(Map.of("folderName", " archive "), headers),
+                Map.class
+        );
+        assertThat(folderNameConflict.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(folderNameConflict.getBody())
+                .containsEntry("code", "NAME_CONFLICT")
+                .containsEntry("detail", "Объект с таким названием уже существует");
+
+        var fileId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO files (
+                    id, owner_user_id, name, mime_type, size_bytes, storage_object_key,
+                    is_deleted, created_at, updated_at
+                )
+                VALUES (?, ?, 'draft', 'text/plain', 0, ?, FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, fileId, userId, "test/" + fileId);
+        var fileNameConflict = restTemplate.exchange(
+                url,
+                HttpMethod.POST,
+                new HttpEntity<>(Map.of("folderName", "DRAFT"), headers),
+                Map.class
+        );
+        assertThat(fileNameConflict.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(fileNameConflict.getBody()).containsEntry("code", "NAME_CONFLICT");
+
+        var archiveId = UUID.fromString((String) created.getBody().get("id"));
+        var nestedFileId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO files (
+                    id, owner_user_id, name, mime_type, size_bytes, storage_object_key,
+                    is_deleted, created_at, updated_at
+                )
+                VALUES (?, ?, 'nested-draft', 'text/plain', 0, ?, FALSE,
+                        CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, nestedFileId, userId, "test/" + nestedFileId);
+        jdbcTemplate.update("""
+                INSERT INTO link_files_folders (file_id, folder_id, linked_at)
+                VALUES (?, ?, CURRENT_TIMESTAMP)
+                """, nestedFileId, archiveId);
+        var nestedFileNameConflict = restTemplate.exchange(
+                url,
+                HttpMethod.POST,
+                new HttpEntity<>(Map.of(
+                        "folderName", "NESTED-DRAFT",
+                        "parentFolderId", archiveId.toString()
+                ), headers),
+                Map.class
+        );
+        assertThat(nestedFileNameConflict.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(nestedFileNameConflict.getBody()).containsEntry("code", "NAME_CONFLICT");
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM folders WHERE owner_user_id = ?",
+                Integer.class,
+                userId
+        )).isEqualTo(1);
     }
 
     private ResponseEntity<Map> login(String email, String password) {
