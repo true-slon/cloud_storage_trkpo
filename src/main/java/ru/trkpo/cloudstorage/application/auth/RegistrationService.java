@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.trkpo.cloudstorage.application.audit.OperationContext;
 import ru.trkpo.cloudstorage.application.audit.OperationLogService;
+import ru.trkpo.cloudstorage.application.quota.StorageQuotaPolicy;
 import ru.trkpo.cloudstorage.application.port.ClockPort;
 import ru.trkpo.cloudstorage.application.port.IdGeneratorPort;
 import ru.trkpo.cloudstorage.persistence.entity.UserEntity;
@@ -16,7 +17,6 @@ import java.util.Objects;
 @Service
 public class RegistrationService {
 
-    private static final long DEFAULT_STORAGE_LIMIT_BYTES = 10L * 1024 * 1024 * 1024;
     private static final String EMAIL_UNIQUE_CONSTRAINT = "ux_dat_users_email_lower";
 
     private final UserRepository userRepository;
@@ -54,7 +54,7 @@ public class RegistrationService {
                 email,
                 passwordEncoder.encode(command.password()),
                 displayName,
-                DEFAULT_STORAGE_LIMIT_BYTES,
+                StorageQuotaPolicy.DEFAULT_LIMIT_BYTES,
                 createdAt
         );
 
