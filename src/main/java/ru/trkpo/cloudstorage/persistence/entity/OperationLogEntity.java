@@ -49,6 +49,26 @@ public class OperationLogEntity {
     protected OperationLogEntity() {
     }
 
+    public OperationLogEntity(
+            UserEntity user,
+            String operationType,
+            String entityType,
+            UUID entityId,
+            String resultStatus,
+            String ipAddress,
+            String errorMessage,
+            Instant createdAt
+    ) {
+        this.user = user;
+        this.operationType = operationType;
+        this.entityType = entityType;
+        this.entityId = entityId;
+        this.resultStatus = resultStatus;
+        this.ipAddress = ipAddress;
+        this.errorMessage = errorMessage;
+        this.createdAt = createdAt;
+    }
+
     public UUID getId() {
         return id;
     }
