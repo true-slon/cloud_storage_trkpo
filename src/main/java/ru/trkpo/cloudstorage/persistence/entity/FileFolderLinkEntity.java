@@ -34,6 +34,18 @@ public class FileFolderLinkEntity {
     protected FileFolderLinkEntity() {
     }
 
+    public FileFolderLinkEntity(
+            FileFolderLinkId id,
+            FileEntity file,
+            FolderEntity folder,
+            Instant linkedAt
+    ) {
+        this.id = id;
+        this.file = file;
+        this.folder = folder;
+        this.linkedAt = linkedAt;
+    }
+
     public FileFolderLinkId getId() {
         return id;
     }
