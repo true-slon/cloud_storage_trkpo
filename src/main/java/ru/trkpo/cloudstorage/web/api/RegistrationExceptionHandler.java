@@ -12,8 +12,9 @@ import ru.trkpo.cloudstorage.application.audit.OperationContext;
 import ru.trkpo.cloudstorage.application.audit.OperationLogService;
 import ru.trkpo.cloudstorage.application.auth.RegistrationError;
 import ru.trkpo.cloudstorage.application.auth.RegistrationException;
+import ru.trkpo.cloudstorage.web.auth.RegistrationController;
 
-@RestControllerAdvice
+@RestControllerAdvice(assignableTypes = RegistrationController.class)
 public class RegistrationExceptionHandler {
 
     private final OperationLogService operationLogService;
