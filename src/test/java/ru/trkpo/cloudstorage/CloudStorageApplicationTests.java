@@ -5,6 +5,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.HttpStatus;
@@ -246,6 +250,168 @@ class CloudStorageApplicationTests {
         assertFailureAudit("Пользователь с таким email уже существует");
     }
 
+    @Test
+    void loginIssuesHashedPersistentSessionAndProfileRequiresBearerToken() {
+        var email = uniqueEmail();
+        assertThat(register(email, "secure-pass-1").getStatusCode()).isEqualTo(HttpStatus.CREATED);
+
+        var login = login(email, "secure-pass-1");
+
+        assertThat(login.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(login.getBody()).isNotNull();
+        var body = login.getBody();
+        assertThat(body).containsEntry("tokenType", "Bearer").containsEntry("expiresIn", 3600);
+        var sessionId = UUID.fromString((String) body.get("sessionId"));
+        var accessToken = (String) body.get("accessToken");
+        var refreshToken = (String) body.get("refreshToken");
+
+        var session = jdbcTemplate.queryForMap(
+                "SELECT token_hash, created_at, last_activity_at, expires_at FROM user_sessions WHERE id = ?",
+                sessionId
+        );
+        assertThat(session.get("token_hash")).isNotEqualTo(refreshToken);
+        assertThat(((String) session.get("token_hash"))).hasSize(64);
+
+        var unauthorized = restTemplate.getForEntity(
+                "http://localhost:" + port + "/app/v1/auth/me",
+                Map.class
+        );
+        assertAuthProblem(unauthorized, "UNAUTHORIZED", "Сессия недействительна или истекла");
+
+        var headers = new HttpHeaders();
+        headers.setBearerAuth(accessToken);
+        var profile = restTemplate.exchange(
+                "http://localhost:" + port + "/app/v1/auth/me",
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                Map.class
+        );
+        assertThat(profile.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(profile.getBody()).containsEntry("email", email);
+        assertThat(profile.getBody()).containsEntry("storageLimitBytes", 10_737_418_240L);
+    }
+
+    @Test
+    void loginUsesOneErrorMessageForUnknownEmailAndWrongPassword() {
+        var email = uniqueEmail();
+        assertThat(register(email, "secure-pass-1").getStatusCode()).isEqualTo(HttpStatus.CREATED);
+
+        var wrongPassword = login(email, "not-the-password");
+        var unknownEmail = login(uniqueEmail(), "secure-pass-1");
+
+        assertAuthProblem(wrongPassword, "INVALID_CREDENTIALS", "Неверный email или пароль");
+        assertAuthProblem(unknownEmail, "INVALID_CREDENTIALS", "Неверный email или пароль");
+    }
+
+    @Test
+    void refreshExtendsTheSessionInactivityDeadline() {
+        var email = uniqueEmail();
+        assertThat(register(email, "secure-pass-1").getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        var login = login(email, "secure-pass-1");
+        var sessionId = UUID.fromString((String) login.getBody().get("sessionId"));
+        var refreshToken = (String) login.getBody().get("refreshToken");
+
+        jdbcTemplate.update("""
+                UPDATE user_sessions
+                SET last_activity_at = CURRENT_TIMESTAMP - INTERVAL '2 days',
+                    expires_at = CURRENT_TIMESTAMP + INTERVAL '28 days'
+                WHERE id = ?
+                """, sessionId);
+
+        var response = restTemplate.postForEntity(
+                "http://localhost:" + port + "/app/v1/auth/refresh",
+                Map.of("refreshToken", refreshToken),
+                Map.class
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).containsEntry("sessionId", sessionId.toString());
+        assertThat(response.getBody()).containsEntry("refreshToken", refreshToken);
+        var renewed = jdbcTemplate.queryForMap("""
+                SELECT last_activity_at > CURRENT_TIMESTAMP - INTERVAL '1 minute' AS touched,
+                       expires_at > CURRENT_TIMESTAMP + INTERVAL '29 days' AS extended
+                FROM user_sessions WHERE id = ?
+                """, sessionId);
+        assertThat(renewed.get("touched")).isEqualTo(true);
+        assertThat(renewed.get("extended")).isEqualTo(true);
+    }
+
+    @Test
+    void logoutRevokesRefreshAndAccessTokens() {
+        var email = uniqueEmail();
+        assertThat(register(email, "secure-pass-1").getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        var login = login(email, "secure-pass-1");
+        var sessionId = UUID.fromString((String) login.getBody().get("sessionId"));
+        var accessToken = (String) login.getBody().get("accessToken");
+        var refreshToken = (String) login.getBody().get("refreshToken");
+
+        var headers = new HttpHeaders();
+        headers.setBearerAuth(accessToken);
+        headers.set("X-Refresh-Token", refreshToken);
+        var logout = restTemplate.exchange(
+                "http://localhost:" + port + "/app/v1/auth/logout",
+                HttpMethod.POST,
+                new HttpEntity<>(headers),
+                Void.class
+        );
+
+        assertThat(logout.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT revoked_at IS NOT NULL FROM user_sessions WHERE id = ?",
+                Boolean.class,
+                sessionId
+        )).isTrue();
+
+        var profileHeaders = new HttpHeaders();
+        profileHeaders.setBearerAuth(accessToken);
+        var profile = restTemplate.exchange(
+                "http://localhost:" + port + "/app/v1/auth/me",
+                HttpMethod.GET,
+                new HttpEntity<>(profileHeaders),
+                Map.class
+        );
+        assertAuthProblem(profile, "UNAUTHORIZED", "Сессия недействительна или истекла");
+
+        var refresh = restTemplate.postForEntity(
+                "http://localhost:" + port + "/app/v1/auth/refresh",
+                Map.of("refreshToken", refreshToken),
+                Map.class
+        );
+        assertAuthProblem(refresh, "UNAUTHORIZED", "Сессия недействительна или истекла");
+    }
+
+    @Test
+    void refreshRejectsSessionsAfterThirtyDaysOfInactivity() {
+        var email = uniqueEmail();
+        assertThat(register(email, "secure-pass-1").getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        var login = login(email, "secure-pass-1");
+        var sessionId = UUID.fromString((String) login.getBody().get("sessionId"));
+        var refreshToken = (String) login.getBody().get("refreshToken");
+        jdbcTemplate.update("""
+                UPDATE user_sessions
+                SET created_at = CURRENT_TIMESTAMP - INTERVAL '32 days',
+                    last_activity_at = CURRENT_TIMESTAMP - INTERVAL '31 days',
+                    expires_at = CURRENT_TIMESTAMP - INTERVAL '1 second'
+                WHERE id = ?
+                """, sessionId);
+
+        var response = restTemplate.postForEntity(
+                "http://localhost:" + port + "/app/v1/auth/refresh",
+                Map.of("refreshToken", refreshToken),
+                Map.class
+        );
+
+        assertAuthProblem(response, "UNAUTHORIZED", "Сессия недействительна или истекла");
+    }
+
+    private ResponseEntity<Map> login(String email, String password) {
+        return restTemplate.postForEntity(
+                "http://localhost:" + port + "/app/v1/auth/login",
+                Map.of("email", email, "password", password),
+                Map.class
+        );
+    }
+
     private ResponseEntity<Map> register(String email, String password) {
         return restTemplate.postForEntity(
                 "http://localhost:" + port + "/app/v1/auth/register",
@@ -256,8 +422,18 @@ class CloudStorageApplicationTests {
 
     private static void assertProblem(ResponseEntity<Map> response, String code, String detail) {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(response.getHeaders().getContentType().toString())
-                .isEqualTo("application/problem+json");
+        assertProblemBody(response, code, detail);
+    }
+
+    private static void assertAuthProblem(ResponseEntity<Map> response, String code, String detail) {
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertProblemBody(response, code, detail);
+    }
+
+    private static void assertProblemBody(ResponseEntity<Map> response, String code, String detail) {
+        assertThat(response.getHeaders().getContentType()).isNotNull();
+        assertThat(response.getHeaders().getContentType()
+                .isCompatibleWith(MediaType.valueOf("application/problem+json"))).isTrue();
         assertThat(response.getBody()).containsEntry("code", code).containsEntry("detail", detail);
     }
 
