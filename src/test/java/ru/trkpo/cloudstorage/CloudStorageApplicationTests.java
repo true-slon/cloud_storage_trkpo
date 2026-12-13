@@ -9,13 +9,20 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import ru.trkpo.cloudstorage.application.audit.OperationContext;
+import ru.trkpo.cloudstorage.application.audit.OperationLogService;
+
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -38,6 +45,12 @@ class CloudStorageApplicationTests {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private OperationLogService operationLogService;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @DynamicPropertySource
     static void configureDataSource(DynamicPropertyRegistry registry) {
@@ -78,5 +91,80 @@ class CloudStorageApplicationTests {
                 "trash_bin",
                 "operation_log"
         );
+    }
+
+    @Test
+    void operationLogPersistsSuccessfulOperationDetails() {
+        var context = new OperationContext(
+                null,
+                "FILE_UPLOAD",
+                "FILE",
+                UUID.randomUUID(),
+                "127.0.0.1"
+        );
+
+        operationLogService.recordSuccess(context);
+
+        var row = jdbcTemplate.queryForMap("""
+                SELECT operation_type, entity_type, entity_id, result_status, ip_address,
+                       error_message, created_at
+                FROM operation_log
+                WHERE entity_id = ?
+                """, context.entityId());
+        assertThat(row.get("operation_type")).isEqualTo("FILE_UPLOAD");
+        assertThat(row.get("entity_type")).isEqualTo("FILE");
+        assertThat(row.get("result_status")).isEqualTo("SUCCESS");
+        assertThat(row.get("ip_address")).isEqualTo("127.0.0.1");
+        assertThat(row.get("error_message")).isNull();
+        assertThat(row.get("created_at")).isNotNull();
+    }
+
+    @Test
+    void failureLogSurvivesRollbackOfTheOperation() {
+        var context = new OperationContext(
+                null,
+                "FILE_UPLOAD",
+                "FILE",
+                UUID.randomUUID(),
+                null
+        );
+        var transactionTemplate = new TransactionTemplate(transactionManager);
+
+        assertThatThrownBy(() -> transactionTemplate.execute(status -> {
+            operationLogService.recordFailure(context, "storage unavailable");
+            throw new IllegalStateException("roll back operation");
+        })).isInstanceOf(IllegalStateException.class);
+
+        var row = jdbcTemplate.queryForMap("""
+                SELECT result_status, error_message
+                FROM operation_log
+                WHERE entity_id = ?
+                """, context.entityId());
+        assertThat(row.get("result_status")).isEqualTo("FAILURE");
+        assertThat(row.get("error_message")).isEqualTo("storage unavailable");
+    }
+
+    @Test
+    void successLogRollsBackWithTheOperation() {
+        var context = new OperationContext(
+                null,
+                "FILE_UPLOAD",
+                "FILE",
+                UUID.randomUUID(),
+                null
+        );
+        var transactionTemplate = new TransactionTemplate(transactionManager);
+
+        transactionTemplate.executeWithoutResult(status -> {
+            operationLogService.recordSuccess(context);
+            status.setRollbackOnly();
+        });
+
+        var count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM operation_log WHERE entity_id = ?",
+                Long.class,
+                context.entityId()
+        );
+        assertThat(count).isZero();
     }
 }
