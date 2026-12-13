@@ -1,6 +1,5 @@
 package ru.trkpo.cloudstorage.application.filesystem;
 
-import java.io.InputStream;
 import java.util.UUID;
 
 public record UploadFileCommand(
@@ -9,7 +8,7 @@ public record UploadFileCommand(
         String originalFilename,
         String contentType,
         long sizeBytes,
-        InputStream content,
+        UploadContentSource content,
         String ipAddress
 ) {
 }
