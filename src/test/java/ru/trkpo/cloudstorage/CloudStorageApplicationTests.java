@@ -5,8 +5,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -19,6 +21,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import ru.trkpo.cloudstorage.application.audit.OperationContext;
 import ru.trkpo.cloudstorage.application.audit.OperationLogService;
 
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -51,6 +54,9 @@ class CloudStorageApplicationTests {
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
 
     @DynamicPropertySource
     static void configureDataSource(DynamicPropertyRegistry registry) {
@@ -166,5 +172,114 @@ class CloudStorageApplicationTests {
                 context.entityId()
         );
         assertThat(count).isZero();
+    }
+
+    @Test
+    void registrationCreatesAccountWithHashedPasswordAndDefaultDisplayName() {
+        var email = uniqueEmail();
+        var response = register(email, "secure-pass-1");
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(response.getBody()).isNotNull();
+        var body = response.getBody();
+        var userId = UUID.fromString((String) body.get("id"));
+        assertThat(body.get("email")).isEqualTo(email);
+        assertThat(body.get("displayName")).isEqualTo(email.substring(0, email.indexOf('@')));
+        assertThat(body.get("storageLimitBytes")).isEqualTo(10_737_418_240L);
+
+        var userRow = jdbcTemplate.queryForMap(
+                "SELECT password_hash FROM dat_users WHERE id = ?",
+                userId
+        );
+        var passwordHash = (String) userRow.get("password_hash");
+        assertThat(passwordHash).isNotEqualTo("secure-pass-1");
+        assertThat(passwordEncoder.matches("secure-pass-1", passwordHash)).isTrue();
+
+        var auditStatus = jdbcTemplate.queryForObject("""
+                SELECT result_status FROM operation_log
+                WHERE operation_type = 'USER_REGISTER' AND entity_id = ?
+                """, String.class, userId);
+        assertThat(auditStatus).isEqualTo("SUCCESS");
+    }
+
+    @Test
+    void registrationRejectsInvalidEmailWithProblemResponseAndAuditEntry() {
+        var email = "not-an-email-" + UUID.randomUUID();
+        var response = register(email, "secure-pass-1");
+
+        assertProblem(
+                response,
+                "INVALID_EMAIL",
+                "Некорректный email"
+        );
+        assertThat(userCount(email)).isZero();
+        assertFailureAudit("Некорректный email");
+    }
+
+    @Test
+    void registrationRejectsPasswordsShorterThanEightCharacters() {
+        var email = uniqueEmail();
+        var response = register(email, "short");
+
+        assertProblem(
+                response,
+                "PASSWORD_TOO_SHORT",
+                "Пароль должен содержать не менее 8 символов"
+        );
+        assertThat(userCount(email)).isZero();
+        assertFailureAudit("Пароль должен содержать не менее 8 символов");
+    }
+
+    @Test
+    void registrationRejectsExistingEmailWithoutCreatingAnotherAccount() {
+        var email = uniqueEmail();
+        assertThat(register(email, "secure-pass-1").getStatusCode()).isEqualTo(HttpStatus.CREATED);
+
+        var response = register(email.toUpperCase(), "secure-pass-2");
+
+        assertProblem(
+                response,
+                "USER_ALREADY_EXISTS",
+                "Пользователь с таким email уже существует"
+        );
+        assertThat(userCount(email)).isOne();
+        assertFailureAudit("Пользователь с таким email уже существует");
+    }
+
+    private ResponseEntity<Map> register(String email, String password) {
+        return restTemplate.postForEntity(
+                "http://localhost:" + port + "/app/v1/auth/register",
+                Map.of("email", email, "password", password),
+                Map.class
+        );
+    }
+
+    private static void assertProblem(ResponseEntity<Map> response, String code, String detail) {
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getHeaders().getContentType().toString())
+                .isEqualTo("application/problem+json");
+        assertThat(response.getBody()).containsEntry("code", code).containsEntry("detail", detail);
+    }
+
+    private long userCount(String email) {
+        return jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM dat_users WHERE LOWER(email) = LOWER(?)",
+                Long.class,
+                email
+        );
+    }
+
+    private void assertFailureAudit(String detail) {
+        var count = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM operation_log
+                WHERE operation_type = 'USER_REGISTER'
+                  AND result_status = 'FAILURE'
+                  AND error_message = ?
+                """, Long.class, detail);
+        assertThat(count).isPositive();
+    }
+
+    private static String uniqueEmail() {
+        return "user-" + UUID.randomUUID() + "@example.com";
     }
 }
