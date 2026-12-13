@@ -24,6 +24,9 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import ru.trkpo.cloudstorage.application.audit.OperationContext;
 import ru.trkpo.cloudstorage.application.audit.OperationLogService;
+import ru.trkpo.cloudstorage.application.port.CachePort;
+import ru.trkpo.cloudstorage.application.quota.QuotaService;
+import ru.trkpo.cloudstorage.application.quota.StorageQuotaExceededException;
 
 import java.util.Map;
 import java.util.UUID;
@@ -61,6 +64,12 @@ class CloudStorageApplicationTests {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private QuotaService quotaService;
+
+    @Autowired
+    private CachePort cachePort;
 
     @DynamicPropertySource
     static void configureDataSource(DynamicPropertyRegistry registry) {
@@ -402,6 +411,50 @@ class CloudStorageApplicationTests {
         );
 
         assertAuthProblem(response, "UNAUTHORIZED", "Сессия недействительна или истекла");
+    }
+
+    @Test
+    void quotaEndpointReportsUsageAndWritesInvalidateTheIndicatorCache() {
+        var email = uniqueEmail();
+        var registration = register(email, "secure-pass-1");
+        var userId = UUID.fromString((String) registration.getBody().get("id"));
+        var login = login(email, "secure-pass-1");
+        var headers = new HttpHeaders();
+        headers.setBearerAuth((String) login.getBody().get("accessToken"));
+        var url = "http://localhost:" + port + "/api/user/storage";
+        var cacheKey = "user:quota:" + userId;
+
+        var initial = restTemplate.exchange(url, HttpMethod.GET, new HttpEntity<>(headers), Map.class);
+
+        assertThat(initial.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(initial.getBody()).containsEntry("storageUsedBytes", 0);
+        assertThat(initial.getBody()).containsEntry("storageLimitBytes", 10_737_418_240L);
+        assertThat(((Number) initial.getBody().get("usagePercentage")).doubleValue()).isZero();
+        assertThat(cachePort.get(cacheKey)).isPresent();
+
+        quotaService.addUsedBytes(userId, 512);
+
+        assertThat(cachePort.get(cacheKey)).isEmpty();
+        var updated = restTemplate.exchange(url, HttpMethod.GET, new HttpEntity<>(headers), Map.class);
+        assertThat(updated.getBody()).containsEntry("storageUsedBytes", 512);
+        assertThat(((Number) updated.getBody().get("usagePercentage")).doubleValue()).isGreaterThan(0);
+
+        assertThatThrownBy(() -> quotaService.addUsedBytes(userId, 10_737_418_240L))
+                .isInstanceOf(StorageQuotaExceededException.class);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT storage_used_bytes FROM dat_users WHERE id = ?",
+                Long.class,
+                userId
+        )).isEqualTo(512);
+
+        quotaService.releaseUsedBytes(userId, 512);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT storage_used_bytes FROM dat_users WHERE id = ?",
+                Long.class,
+                userId
+        )).isZero();
+        assertThatThrownBy(() -> quotaService.releaseUsedBytes(userId, 1))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     private ResponseEntity<Map> login(String email, String password) {
