@@ -105,7 +105,7 @@ class FileUploadServiceTest {
                 "notes.txt",
                 null,
                 bytes.length,
-                content,
+                () -> content,
                 "127.0.0.1"
         ));
 
@@ -138,7 +138,7 @@ class FileUploadServiceTest {
                         "large.bin",
                         "application/octet-stream",
                         FileUploadService.MAX_FILE_SIZE_BYTES + 1,
-                        new ByteArrayInputStream(new byte[0]),
+                        () -> new ByteArrayInputStream(new byte[0]),
                         "127.0.0.1"
                 )))
                 .isInstanceOf(UploadException.class)
@@ -159,7 +159,7 @@ class FileUploadServiceTest {
                 "notes.txt",
                 "text/plain",
                 13,
-                new ByteArrayInputStream(new byte[13]),
+                () -> new ByteArrayInputStream(new byte[13]),
                 "127.0.0.1"
         )))
                 .isInstanceOf(UploadException.class)
@@ -180,7 +180,7 @@ class FileUploadServiceTest {
                 "notes.txt",
                 "text/plain",
                 1,
-                new ByteArrayInputStream(new byte[]{1}),
+                () -> new ByteArrayInputStream(new byte[]{1}),
                 "127.0.0.1"
         ));
 
