@@ -1,0 +1,252 @@
+export interface AuthTokens {
+  accessToken: string;
+  refreshToken: string;
+  sessionId: string;
+  tokenType: string;
+  expiresIn: number;
+}
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  displayName: string;
+  storageUsedBytes: number;
+  storageLimitBytes: number;
+  createdAt: string;
+}
+
+export interface StorageQuota {
+  storageUsedBytes: number;
+  storageLimitBytes: number;
+  usagePercentage: number;
+}
+
+export interface FolderItem {
+  id: string;
+  folderName: string;
+  fullPath: string;
+  parentFolderId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FileItem {
+  id: string;
+  fileName: string;
+  fileExtension: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  category: string;
+  previewStatus: string;
+  parentFolderId: string | null;
+  fullPath: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FolderListing {
+  folders: FolderItem[];
+  files: FileItem[];
+  totalFolders: number;
+  totalFiles: number;
+}
+
+interface ApiProblem {
+  detail?: string;
+  code?: string;
+}
+
+const REFRESH_TOKEN_KEY = "cloud-storage.refresh-token";
+const ACCESS_TOKEN_KEY = "cloud-storage.access-token";
+let refreshInFlight: Promise<void> | null = null;
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export async function resumeSession(): Promise<boolean> {
+  if (!hasSavedSession()) return false;
+  try {
+    await refreshSession();
+    return true;
+  } catch {
+    clearSession();
+    return false;
+  }
+}
+
+export async function login(email: string, password: string): Promise<void> {
+  const tokens = await send<AuthTokens>("/app/v1/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password })
+  });
+  saveTokens(tokens);
+}
+
+export async function register(
+  email: string,
+  password: string,
+  displayName: string
+): Promise<void> {
+  await send("/app/v1/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email,
+      password,
+      displayName: displayName.trim() || undefined
+    })
+  });
+}
+
+export async function logout(): Promise<void> {
+  const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+  try {
+    if (refreshToken) {
+      await request("/app/v1/auth/logout", {
+        method: "POST",
+        headers: { "X-Refresh-Token": refreshToken }
+      });
+    }
+  } finally {
+    clearSession();
+  }
+}
+
+export function clearSession(): void {
+  localStorage.removeItem(ACCESS_TOKEN_KEY);
+  localStorage.removeItem(REFRESH_TOKEN_KEY);
+}
+
+export async function getProfile(): Promise<UserProfile> {
+  return request<UserProfile>("/app/v1/auth/me");
+}
+
+export async function getQuota(): Promise<StorageQuota> {
+  return request<StorageQuota>("/api/user/storage");
+}
+
+export async function getFolderListing(parentFolderId: string | null): Promise<FolderListing> {
+  const query = parentFolderId ? `?parentId=${encodeURIComponent(parentFolderId)}` : "";
+  return request<FolderListing>(`/api/folders${query}`);
+}
+
+export async function createFolder(
+  folderName: string,
+  parentFolderId: string | null
+): Promise<FolderItem> {
+  return request<FolderItem>("/api/folders", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ folderName, parentFolderId })
+  });
+}
+
+export async function checkQuota(totalSizeBytes: number): Promise<void> {
+  await request("/api/user/storage/check", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ totalSizeBytes })
+  });
+}
+
+export async function uploadFiles(
+  files: File[],
+  parentFolderId: string | null
+): Promise<FileItem[]> {
+  const query = parentFolderId
+    ? `?parentFolderId=${encodeURIComponent(parentFolderId)}`
+    : "";
+  if (files.length === 1) {
+    const formData = new FormData();
+    formData.append("file", files[0]);
+    return [
+      await request<FileItem>(`/api/files${query}`, {
+        method: "POST",
+        body: formData
+      })
+    ];
+  }
+  const formData = new FormData();
+  files.forEach((file) => formData.append("files", file));
+  return request<FileItem[]>(`/api/files/batch${query}`, {
+    method: "POST",
+    body: formData
+  });
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(path, withAccessToken(init));
+  if (response.status === 401 && localStorage.getItem(REFRESH_TOKEN_KEY)) {
+    try {
+      await refreshSession();
+      return send<T>(path, init, true);
+    } catch {
+      clearSession();
+    }
+  }
+  return readResponse<T>(response);
+}
+
+async function send<T>(
+  path: string,
+  init: RequestInit,
+  authenticated = false
+): Promise<T> {
+  const response = await fetch(path, authenticated ? withAccessToken(init) : init);
+  return readResponse<T>(response);
+}
+
+function withAccessToken(init: RequestInit): RequestInit {
+  const headers = new Headers(init.headers);
+  const accessToken = localStorage.getItem(ACCESS_TOKEN_KEY);
+  if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
+  return { ...init, headers };
+}
+
+function refreshSession(): Promise<void> {
+  if (refreshInFlight) return refreshInFlight;
+  const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+  if (!refreshToken) throw new ApiError("Сессия завершена. Войдите снова.", 401);
+  refreshInFlight = send<AuthTokens>("/app/v1/auth/refresh", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refreshToken })
+  })
+    .then(saveTokens)
+    .finally(() => {
+      refreshInFlight = null;
+    });
+  return refreshInFlight;
+}
+
+function saveTokens(tokens: AuthTokens): void {
+  localStorage.setItem(ACCESS_TOKEN_KEY, tokens.accessToken);
+  localStorage.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken);
+}
+
+async function readResponse<T>(response: Response): Promise<T> {
+  if (response.status === 204) return undefined as T;
+  const contentType = response.headers.get("content-type") ?? "";
+  const body: unknown = contentType.includes("json")
+    ? await response.json()
+    : await response.text();
+  if (!response.ok) {
+    const problem = body as ApiProblem;
+    throw new ApiError(
+      problem.detail || "Не удалось выполнить запрос",
+      response.status,
+      problem.code
+    );
+  }
+  return body as T;
+}

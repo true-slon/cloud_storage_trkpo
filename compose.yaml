@@ -1,0 +1,105 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${DB_NAME:-cloud_storage}
+      POSTGRES_USER: ${DB_USER:-cloud_storage}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-cloud_storage_dev}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  minio:
+    image: bitnamilegacy/minio:2025.7.23-debian-12-r5
+    command: server /bitnami/minio/data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-cloud_storage}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-cloud_storage_dev}
+    ports:
+      - "${S3_API_PORT:-9000}:9000"
+      - "${S3_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - miniodata:/bitnami/minio/data
+    restart: unless-stopped
+
+  minio-init:
+    image: bitnamilegacy/minio-client:2025.7.21-debian-12-r3
+    entrypoint: ["/bin/sh"]
+    command:
+      - -ec
+      - |
+        until mc alias set local "http://minio:9000" "$${S3_ACCESS_KEY}" "$${S3_SECRET_KEY}"; do
+          sleep 2
+        done
+        mc mb --ignore-existing "local/$${S3_BUCKET}"
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-cloud_storage}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-cloud_storage_dev}
+      S3_BUCKET: ${S3_BUCKET:-cloud-storage}
+    depends_on:
+      - minio
+    restart: "no"
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${DB_NAME:-cloud_storage}
+      SPRING_DATASOURCE_USERNAME: ${DB_USER:-cloud_storage}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:-cloud_storage_dev}
+      SPRING_DATA_REDIS_URL: redis://redis:6379
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${S3_ACCESS_KEY:-cloud_storage}
+      MINIO_SECRET_KEY: ${S3_SECRET_KEY:-cloud_storage_dev}
+      MINIO_BUCKET: ${S3_BUCKET:-cloud-storage}
+      JWT_SECRET: ${JWT_SECRET:-Y2xvdWRfc3RvcmFnZV9kZXZlbG9wbWVudF9zZWNyZXRfMzJieXRlcw==}
+      FFMPEG_EXECUTABLE: ffmpeg
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    environment:
+      VITE_BACKEND_TARGET: http://app:8080
+    ports:
+      - "${UI_PORT:-5173}:5173"
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
+  miniodata:
