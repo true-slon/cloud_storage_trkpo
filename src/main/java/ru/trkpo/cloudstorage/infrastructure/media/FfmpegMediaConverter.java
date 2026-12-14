@@ -12,7 +12,9 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -76,7 +78,7 @@ public class FfmpegMediaConverter implements MediaConverter {
         Path errorPath = workDirectory.resolve("ffmpeg-errors.log");
         Files.copy(source, inputPath);
 
-        Process process = new ProcessBuilder(
+        List<String> command = new ArrayList<>(List.of(
                 properties.executable(),
                 "-nostdin",
                 "-hide_banner",
@@ -84,11 +86,31 @@ public class FfmpegMediaConverter implements MediaConverter {
                 "error",
                 "-y",
                 "-i",
-                inputPath.toString(),
+                inputPath.toString()
+        ));
+        if (outputFormat == MediaFormat.WEBM) {
+            command.addAll(List.of(
+                    "-vf",
+                    "scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2",
+                    "-c:v",
+                    "libvpx-vp9",
+                    "-b:v",
+                    "3500k",
+                    "-maxrate",
+                    "3500k",
+                    "-bufsize",
+                    "7000k",
+                    "-c:a",
+                    "libopus"
+            ));
+        }
+        command.addAll(List.of(
                 "-f",
                 outputFormat.extension(),
                 outputPath.toString()
-        )
+        ));
+
+        Process process = new ProcessBuilder(command)
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(errorPath.toFile())
                 .start();

@@ -1,9 +1,12 @@
 package ru.trkpo.cloudstorage.persistence.repository;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
+import ru.trkpo.cloudstorage.persistence.entity.FilePreviewStatus;
 
 import java.util.List;
 import java.util.UUID;
@@ -29,6 +32,19 @@ public interface FileRepository extends JpaRepository<FileEntity, UUID> {
     List<FileEntity> findVisibleInFolder(
             @Param("ownerId") UUID ownerId,
             @Param("folderId") UUID folderId
+    );
+
+    @Modifying
+    @Transactional
+    @Query("""
+            UPDATE FileEntity f
+            SET f.previewStatus = :status, f.previewStorageKey = :storageKey
+            WHERE f.id = :fileId
+            """)
+    int updatePreviewStatus(
+            @Param("fileId") UUID fileId,
+            @Param("status") FilePreviewStatus status,
+            @Param("storageKey") String storageKey
     );
 
     @Query("""

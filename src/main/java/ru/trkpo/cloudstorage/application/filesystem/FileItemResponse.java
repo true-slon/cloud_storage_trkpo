@@ -35,7 +35,7 @@ public record FileItemResponse(
                 file.getMimeType(),
                 file.getSizeBytes(),
                 categoryFor(file.getMimeType()),
-                "PENDING",
+                file.getPreviewStatus().name(),
                 parentFolderId,
                 appendPath(parentPath, fullName),
                 file.getCreatedAt(),
