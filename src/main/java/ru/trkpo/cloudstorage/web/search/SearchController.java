@@ -27,9 +27,10 @@ public class SearchController {
     public List<SearchResultResponse> search(
             @RequestParam(defaultValue = "") String q,
             @RequestParam(required = false) FileCategory category,
+            @RequestParam(required = false) UUID folderId,
             HttpServletRequest request
     ) {
         UUID userId = (UUID) request.getAttribute(AccessTokenFilter.AUTHENTICATED_USER_ID);
-        return searchService.search(userId, q, category);
+        return searchService.search(userId, q, category, folderId);
     }
 }
