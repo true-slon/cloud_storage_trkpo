@@ -2,6 +2,7 @@ package ru.trkpo.cloudstorage.application.search;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.trkpo.cloudstorage.application.filesystem.FileCategory;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FolderEntity;
 import ru.trkpo.cloudstorage.persistence.repository.FileFolderLinkRepository;
@@ -34,19 +35,29 @@ public class SearchService {
 
     @Transactional(readOnly = true)
     public List<SearchResultResponse> search(UUID userId, String query) {
+        return search(userId, query, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<SearchResultResponse> search(UUID userId, String query, FileCategory category) {
         if (query == null || query.isBlank()) {
             return List.of();
         }
 
         String searchTerm = query.strip();
-        var folders = folderRepository.findByOwner_IdAndNameContainingIgnoreCaseOrderByNameAsc(
-                userId,
-                searchTerm
-        );
+        var folders = category == null
+                ? folderRepository.findByOwner_IdAndNameContainingIgnoreCaseOrderByNameAsc(
+                        userId,
+                        searchTerm
+                )
+                : List.<FolderEntity>of();
         var files = fileRepository.findByOwner_IdAndDeletedFalseAndNameContainingIgnoreCaseOrderByNameAsc(
-                userId,
-                searchTerm
-        );
+                        userId,
+                        searchTerm
+                ).stream()
+                .filter(file -> category == null
+                        || FileCategory.fromMimeType(file.getMimeType()) == category)
+                .toList();
 
         Map<UUID, FolderEntity> parentFolders = files.isEmpty()
                 ? Map.of()
@@ -77,6 +88,7 @@ public class SearchService {
         return new SearchResultResponse(
                 folder.getId(),
                 SearchResultType.FOLDER,
+                null,
                 folder.getName(),
                 folder.getFullPath(),
                 folder.getParent() == null ? null : folder.getParent().getId(),
@@ -91,6 +103,7 @@ public class SearchService {
         return new SearchResultResponse(
                 file.getId(),
                 SearchResultType.FILE,
+                FileCategory.fromMimeType(file.getMimeType()),
                 file.getName(),
                 parentPath + "/" + file.getName(),
                 parent == null ? null : parent.getId(),

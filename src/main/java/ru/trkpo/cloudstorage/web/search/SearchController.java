@@ -5,6 +5,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import ru.trkpo.cloudstorage.application.filesystem.FileCategory;
 import ru.trkpo.cloudstorage.application.search.SearchResultResponse;
 import ru.trkpo.cloudstorage.application.search.SearchService;
 import ru.trkpo.cloudstorage.web.security.AccessTokenFilter;
@@ -25,9 +26,10 @@ public class SearchController {
     @GetMapping
     public List<SearchResultResponse> search(
             @RequestParam(defaultValue = "") String q,
+            @RequestParam(required = false) FileCategory category,
             HttpServletRequest request
     ) {
         UUID userId = (UUID) request.getAttribute(AccessTokenFilter.AUTHENTICATED_USER_ID);
-        return searchService.search(userId, q);
+        return searchService.search(userId, q, category);
     }
 }
