@@ -31,6 +31,11 @@ public interface FileRepository extends JpaRepository<FileEntity, UUID> {
             @Param("folderId") UUID folderId
     );
 
+    List<FileEntity> findByOwner_IdAndDeletedFalseAndNameContainingIgnoreCaseOrderByNameAsc(
+            UUID ownerId,
+            String name
+    );
+
     @Query("""
             SELECT CASE WHEN COUNT(l) > 0 THEN true ELSE false END
             FROM FileFolderLinkEntity l
