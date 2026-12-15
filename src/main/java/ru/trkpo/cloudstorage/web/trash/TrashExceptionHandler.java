@@ -32,7 +32,9 @@ public class TrashExceptionHandler {
         operationLogService.recordFailure(
                 new OperationContext(
                         (UUID) request.getAttribute(AccessTokenFilter.AUTHENTICATED_USER_ID),
-                        "TRASH_MOVE",
+                        request.getRequestURI().endsWith("/restore")
+                                ? "TRASH_RESTORE"
+                                : "TRASH_MOVE",
                         "TRASH",
                         null,
                         request.getRemoteAddr()

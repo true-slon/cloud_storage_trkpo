@@ -102,4 +102,17 @@ public class FolderEntity {
     public Instant getUpdatedAt() {
         return updatedAt;
     }
+
+    public void restore(FolderEntity newParent, String newName, String newFullPath, Instant now) {
+        parent = newParent;
+        name = newName;
+        fullPath = newFullPath;
+        deleted = false;
+        updatedAt = now;
+    }
+
+    public void updateFullPath(String newFullPath, Instant now) {
+        fullPath = newFullPath;
+        updatedAt = now;
+    }
 }

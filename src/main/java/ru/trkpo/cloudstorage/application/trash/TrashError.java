@@ -7,6 +7,7 @@ public enum TrashError {
     INVALID_REQUEST("INVALID_REQUEST", HttpStatus.BAD_REQUEST, "Некорректный запрос"),
     FILE_NOT_FOUND("FILE_NOT_FOUND", HttpStatus.NOT_FOUND, "Файл не найден"),
     FOLDER_NOT_FOUND("FOLDER_NOT_FOUND", HttpStatus.NOT_FOUND, "Папка не найдена"),
+    TRASH_ENTRY_NOT_FOUND("TRASH_ENTRY_NOT_FOUND", HttpStatus.NOT_FOUND, "Объект в корзине не найден"),
     ACCESS_DENIED("ACCESS_DENIED", HttpStatus.FORBIDDEN, "Нет доступа к объекту");
 
     private final String code;

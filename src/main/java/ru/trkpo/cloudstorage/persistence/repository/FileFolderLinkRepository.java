@@ -27,4 +27,17 @@ public interface FileFolderLinkRepository extends JpaRepository<FileFolderLinkEn
             @Param("ownerId") UUID ownerId,
             @Param("folderIds") List<UUID> folderIds
     );
+
+    @Query("""
+            SELECT DISTINCT link.file
+            FROM FileFolderLinkEntity link
+            WHERE link.folder.id IN :folderIds
+              AND link.file.owner.id = :ownerId
+            """)
+    List<FileEntity> findFilesInFolders(
+            @Param("ownerId") UUID ownerId,
+            @Param("folderIds") List<UUID> folderIds
+    );
+
+    void deleteByFile_Id(UUID fileId);
 }
