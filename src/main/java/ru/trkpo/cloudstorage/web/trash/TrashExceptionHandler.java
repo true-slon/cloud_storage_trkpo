@@ -32,9 +32,7 @@ public class TrashExceptionHandler {
         operationLogService.recordFailure(
                 new OperationContext(
                         (UUID) request.getAttribute(AccessTokenFilter.AUTHENTICATED_USER_ID),
-                        request.getRequestURI().endsWith("/restore")
-                                ? "TRASH_RESTORE"
-                                : "TRASH_MOVE",
+                        operationType(request),
                         "TRASH",
                         null,
                         request.getRemoteAddr()
@@ -50,6 +48,18 @@ public class TrashExceptionHandler {
                         error.detail(),
                         error.code()
                 ));
+    }
+
+    private static String operationType(HttpServletRequest request) {
+        String path = request.getRequestURI();
+        if (path.endsWith("/restore")) {
+            return "TRASH_RESTORE";
+        }
+        if ("DELETE".equals(request.getMethod())
+                && (path.equals("/api/trash") || path.startsWith("/api/trash/"))) {
+            return "TRASH_PURGE";
+        }
+        return "TRASH_MOVE";
     }
 
     @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
