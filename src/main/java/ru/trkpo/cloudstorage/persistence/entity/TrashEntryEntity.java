@@ -45,6 +45,25 @@ public class TrashEntryEntity {
     protected TrashEntryEntity() {
     }
 
+    public TrashEntryEntity(
+            UserEntity owner,
+            FileEntity file,
+            FolderEntity folder,
+            String originalPath,
+            Instant deletedAt,
+            Instant autoDeleteAt
+    ) {
+        if ((file == null) == (folder == null)) {
+            throw new IllegalArgumentException("Exactly one trash target must be set");
+        }
+        this.owner = owner;
+        this.file = file;
+        this.folder = folder;
+        this.originalPath = originalPath;
+        this.deletedAt = deletedAt;
+        this.autoDeleteAt = autoDeleteAt;
+    }
+
     public UUID getId() {
         return id;
     }
