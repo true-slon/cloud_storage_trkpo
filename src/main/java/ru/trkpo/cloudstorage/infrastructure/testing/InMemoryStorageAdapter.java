@@ -47,6 +47,34 @@ public class InMemoryStorageAdapter implements StoragePort {
     }
 
     @Override
+    public InputStream retrieveRange(String key, long offset, long length) {
+        requireKey(key);
+        StoredObject storedObject = objects.get(key);
+        if (storedObject == null) {
+            throw new StoragePortException("Object '" + key + "' does not exist");
+        }
+        byte[] content = storedObject.content();
+        if (offset < 0 || length < 1 || offset > content.length || length > content.length - offset) {
+            throw new IllegalArgumentException("Requested range is outside the object");
+        }
+        return new ByteArrayInputStream(
+                content,
+                Math.toIntExact(offset),
+                Math.toIntExact(length)
+        );
+    }
+
+    @Override
+    public long size(String key) {
+        requireKey(key);
+        StoredObject storedObject = objects.get(key);
+        if (storedObject == null) {
+            throw new StoragePortException("Object '" + key + "' does not exist");
+        }
+        return storedObject.content().length;
+    }
+
+    @Override
     public void delete(String key) {
         requireKey(key);
         objects.remove(key);

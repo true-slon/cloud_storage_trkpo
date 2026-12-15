@@ -112,6 +112,10 @@ Access-токен действует 1 час; хеш refresh-токена хр�
 показывает `PENDING`, `READY`, `FAILED` или `UNSUPPORTED`. Защищённый endpoint
 `GET /api/files/{fileId}/preview` отдаёт изображение в WebP, PDF и TXT inline;
 для изображения он отвечает `409 PREVIEW_NOT_READY`, пока генерация не завершена.
+Для видео endpoint отдаёт сгенерированное WebM-превью, для аудио — исходный файл
+с его MIME-типом. Поддерживаются byte-range запросы (`Accept-Ranges: bytes`,
+ответ `206 Partial Content`), необходимые встроенным видео- и аудиоплеерам для
+перемотки.
 
 Несколько файлов можно передать повторяющимися multipart-полями `files` на
 `POST /api/files/batch`. Перед загрузкой API проверяет суммарный размер набора
