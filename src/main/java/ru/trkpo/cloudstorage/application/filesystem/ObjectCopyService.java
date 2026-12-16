@@ -87,13 +87,15 @@ public class ObjectCopyService {
 
     @Transactional
     public CopyObjectsResponse copy(CopyObjectsCommand command) {
-        FolderEntity destination = requireOwnedFolder(
-                command.destinationFolderId(),
-                command.userId(),
-                ObjectCopyError.TARGET_FOLDER_NOT_FOUND
-        );
+        FolderEntity destination = command.targetFolderId() == null
+                ? null
+                : requireOwnedFolder(
+                        command.targetFolderId(),
+                        command.userId(),
+                        ObjectCopyError.TARGET_FOLDER_NOT_FOUND
+                );
         List<String> trashedFolderPaths = trashEntryRepository.findTrashedFolderPathsByOwnerId(command.userId());
-        if (isInTrashedSubtree(destination.getFullPath(), trashedFolderPaths)) {
+        if (destination != null && isInTrashedSubtree(destination.getFullPath(), trashedFolderPaths)) {
             throw new ObjectCopyException(ObjectCopyError.TARGET_FOLDER_NOT_FOUND);
         }
         Set<UUID> trashedFileIds = new HashSet<>(
@@ -116,7 +118,7 @@ public class ObjectCopyService {
         }
 
         Set<UUID> affectedFolderIds = new HashSet<>();
-        affectedFolderIds.add(destination.getId());
+        affectedFolderIds.add(destination == null ? null : destination.getId());
         List<CopyItemResult> results = new ArrayList<>(snapshots.size());
         try {
             UserEntity owner = userRepository.getReferenceById(command.userId());
@@ -185,9 +187,11 @@ public class ObjectCopyService {
             throw new ObjectCopyException(ObjectCopyError.OBJECT_NOT_FOUND);
         }
 
-        String destinationPath = destination.getFullPath();
-        if (destinationPath.equals(sourcePath) || destinationPath.startsWith(sourcePath + "/")) {
-            throw new ObjectCopyException(ObjectCopyError.CANNOT_MOVE_TO_SELF_OR_DESCENDANT);
+        if (destination != null) {
+            String destinationPath = destination.getFullPath();
+            if (destinationPath.equals(sourcePath) || destinationPath.startsWith(sourcePath + "/")) {
+                throw new ObjectCopyException(ObjectCopyError.CANNOT_MOVE_TO_SELF_OR_DESCENDANT);
+            }
         }
 
         List<FolderEntity> activeFolders = new ArrayList<>();
@@ -230,11 +234,11 @@ public class ObjectCopyService {
     ) {
         String name = copyNameGenerator.uniqueFolderName(
                 snapshot.name(),
-                candidate -> hasNameConflict(userId, parent.getId(), candidate)
+                candidate -> hasNameConflict(userId, parent == null ? null : parent.getId(), candidate)
         );
         UUID folderId = idGenerator.nextId();
         Instant now = clock.now();
-        String fullPath = parent.getFullPath() + "/" + name;
+        String fullPath = parent == null ? "/" + name : parent.getFullPath() + "/" + name;
         FolderEntity copy = new FolderEntity(
                 folderId,
                 owner,
@@ -266,7 +270,7 @@ public class ObjectCopyService {
     ) {
         String name = copyNameGenerator.uniqueFileName(
                 snapshot.name(),
-                candidate -> hasNameConflict(userId, parent.getId(), candidate)
+                candidate -> hasNameConflict(userId, parent == null ? null : parent.getId(), candidate)
         );
         UUID fileId = idGenerator.nextId();
         String storageKey = "files/" + fileId;
@@ -293,18 +297,22 @@ public class ObjectCopyService {
                 now
         );
         fileRepository.saveAndFlush(copy);
-        fileFolderLinkRepository.saveAndFlush(new FileFolderLinkEntity(
-                new FileFolderLinkId(fileId, parent.getId()),
-                copy,
-                parent,
-                now
-        ));
+        if (parent != null) {
+            fileFolderLinkRepository.saveAndFlush(new FileFolderLinkEntity(
+                    new FileFolderLinkId(fileId, parent.getId()),
+                    copy,
+                    parent,
+                    now
+            ));
+        }
         return fileId;
     }
 
     private boolean hasNameConflict(UUID userId, UUID parentId, String name) {
         return folderRepository.existsSiblingNamed(userId, parentId, name)
-                || fileRepository.existsInFolderWithName(userId, parentId, name);
+                || (parentId == null
+                ? fileRepository.existsAtRootWithName(userId, name)
+                : fileRepository.existsInFolderWithName(userId, parentId, name));
     }
 
     private FolderEntity requireOwnedFolder(UUID folderId, UUID userId, ObjectCopyError missingError) {

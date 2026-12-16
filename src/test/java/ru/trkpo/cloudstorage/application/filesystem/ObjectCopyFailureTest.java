@@ -38,6 +38,68 @@ class ObjectCopyFailureTest extends ObjectCopyTestSupport {
     }
 
     @Test
+    void rejectsInsufficientQuotaBeforeWritingWhenCopyingToRoot() {
+        UUID sourceId = UUID.randomUUID();
+        FileEntity source = file(sourceId, "large.bin", "files/large", 500, false);
+        when(fileRepository.findByIdAndOwner_Id(sourceId, userId)).thenReturn(Optional.of(source));
+        doThrow(new StorageQuotaExceededException()).when(quotaService).addUsedBytes(userId, 500);
+
+        ObjectCopyException exception = assertThrows(ObjectCopyException.class, () ->
+                transactionalService().copy(new CopyObjectsCommand(
+                        userId,
+                        java.util.List.of(new ObjectReference(MoveObjectType.FILE, sourceId)),
+                        null,
+                        "127.0.0.1"
+                ))
+        );
+
+        assertEquals(ObjectCopyError.STORAGE_QUOTA_EXCEEDED, exception.getError());
+        assertEquals(0, storage.storeCalls);
+        verify(fileRepository, never()).saveAndFlush(any());
+        verify(linkRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void rejectsForeignSourceWhenCopyingToRoot() {
+        UUID sourceId = UUID.randomUUID();
+        when(fileRepository.findByIdAndOwner_Id(sourceId, userId)).thenReturn(Optional.empty());
+        when(fileRepository.existsById(sourceId)).thenReturn(true);
+
+        ObjectCopyException exception = assertThrows(ObjectCopyException.class, () ->
+                transactionalService().copy(new CopyObjectsCommand(
+                        userId,
+                        java.util.List.of(new ObjectReference(MoveObjectType.FILE, sourceId)),
+                        null,
+                        "127.0.0.1"
+                ))
+        );
+
+        assertEquals(ObjectCopyError.ACCESS_DENIED, exception.getError());
+        verify(quotaService, never()).addUsedBytes(eq(userId), anyLong());
+        assertEquals(0, storage.storeCalls);
+    }
+
+    @Test
+    void rejectsForeignDestinationFolder() {
+        UUID foreignFolderId = UUID.randomUUID();
+        when(folderRepository.findByIdAndOwner_Id(foreignFolderId, userId)).thenReturn(Optional.empty());
+        when(folderRepository.existsById(foreignFolderId)).thenReturn(true);
+
+        ObjectCopyException exception = assertThrows(ObjectCopyException.class, () ->
+                transactionalService().copy(new CopyObjectsCommand(
+                        userId,
+                        java.util.List.of(new ObjectReference(MoveObjectType.FILE, UUID.randomUUID())),
+                        foreignFolderId,
+                        "127.0.0.1"
+                ))
+        );
+
+        assertEquals(ObjectCopyError.ACCESS_DENIED, exception.getError());
+        verify(quotaService, never()).addUsedBytes(eq(userId), anyLong());
+        assertEquals(0, storage.storeCalls);
+    }
+
+    @Test
     void snapshotFailurePreventsEveryCopyAndQuotaReservation() {
         UUID validId = UUID.randomUUID();
         UUID missingId = UUID.randomUUID();

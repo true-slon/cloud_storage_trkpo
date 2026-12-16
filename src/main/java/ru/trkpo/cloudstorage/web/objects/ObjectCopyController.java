@@ -28,7 +28,7 @@ public class ObjectCopyController {
         return objectCopyService.copy(new CopyObjectsCommand(
                 (UUID) request.getAttribute(AccessTokenFilter.AUTHENTICATED_USER_ID),
                 body.objects(),
-                body.destinationFolderId(),
+                body.targetFolderId(),
                 request.getRemoteAddr()
         ));
     }

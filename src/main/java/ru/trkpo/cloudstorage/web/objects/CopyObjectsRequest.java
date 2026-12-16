@@ -10,6 +10,6 @@ import java.util.UUID;
 
 public record CopyObjectsRequest(
         @NotEmpty List<@NotNull @Valid ObjectReference> objects,
-        @NotNull UUID destinationFolderId
+        UUID targetFolderId
 ) {
 }

@@ -15,6 +15,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -60,6 +62,83 @@ class ObjectCopyServiceTest extends ObjectCopyTestSupport {
         verify(linkRepository).saveAndFlush(savedLink.capture());
         assertEquals(result.id(), savedLink.getValue().getFile().getId());
         assertEquals(destinationId, savedLink.getValue().getFolder().getId());
+    }
+
+    @Test
+    void copiesFileToRootWithoutCreatingAFolderLink() {
+        UUID sourceId = UUID.randomUUID();
+        FileEntity source = file(sourceId, "report.pdf", "files/" + sourceId, 17, false);
+        storage.seed(source.getStorageObjectKey(), "original-content");
+        when(fileRepository.findByIdAndOwner_Id(sourceId, userId)).thenReturn(Optional.of(source));
+        when(fileRepository.existsAtRootWithName(userId, "report.pdf")).thenReturn(true);
+
+        CopyObjectsResponse response = transactionalService().copy(new CopyObjectsCommand(
+                userId,
+                List.of(new ObjectReference(MoveObjectType.FILE, sourceId)),
+                null,
+                "127.0.0.1"
+        ));
+
+        CopyItemResult result = response.results().getFirst();
+        assertEquals(sourceId, result.sourceId());
+        assertNotEquals(sourceId, result.id());
+        verify(quotaService).addUsedBytes(userId, 17);
+        verify(fileRepository).existsAtRootWithName(userId, "report.pdf");
+
+        var savedFile = org.mockito.ArgumentCaptor.forClass(FileEntity.class);
+        verify(fileRepository).saveAndFlush(savedFile.capture());
+        assertEquals("report (1).pdf", savedFile.getValue().getName());
+        assertTrue(storage.exists(savedFile.getValue().getStorageObjectKey()));
+        verify(linkRepository, never()).saveAndFlush(any(FileFolderLinkEntity.class));
+        verify(folderRepository, never()).findByIdAndOwner_Id(isNull(), eq(userId));
+        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, null));
+    }
+
+    @Test
+    void copiesFolderTreeToRootWithRootPathsAndQuota() {
+        FolderEntity source = folder(UUID.randomUUID(), null, "source", "/source");
+        FolderEntity child = folder(UUID.randomUUID(), source, "child", "/source/child");
+        FileEntity sourceFile = file(UUID.randomUUID(), "report.txt", "files/report", 23, false);
+        storage.seed(sourceFile.getStorageObjectKey(), "root-copy-content");
+        when(folderRepository.findByIdAndOwner_Id(source.getId(), userId)).thenReturn(Optional.of(source));
+        when(folderRepository.findByOwner_IdAndFullPathStartingWith(userId, "/source/"))
+                .thenReturn(List.of(child));
+        when(folderRepository.existsSiblingNamed(userId, null, "source")).thenReturn(true);
+        when(fileRepository.findVisibleInFolder(userId, child.getId())).thenReturn(List.of(sourceFile));
+
+        CopyItemResult result = transactionalService().copy(new CopyObjectsCommand(
+                userId,
+                List.of(new ObjectReference(MoveObjectType.FOLDER, source.getId())),
+                null,
+                "127.0.0.1"
+        )).results().getFirst();
+
+        assertEquals(MoveObjectType.FOLDER, result.type());
+        assertEquals(source.getId(), result.sourceId());
+        verify(quotaService).addUsedBytes(userId, 23);
+        verify(folderRepository).existsSiblingNamed(userId, null, "source");
+        verify(folderRepository, never()).findByIdAndOwner_Id(isNull(), eq(userId));
+
+        var savedFolders = org.mockito.ArgumentCaptor.forClass(FolderEntity.class);
+        verify(folderRepository, times(2)).saveAndFlush(savedFolders.capture());
+        FolderEntity copiedRoot = savedFolders.getAllValues().stream()
+                .filter(copy -> copy.getParent() == null)
+                .findFirst()
+                .orElseThrow();
+        FolderEntity copiedChild = savedFolders.getAllValues().stream()
+                .filter(copy -> copy.getParent() != null)
+                .findFirst()
+                .orElseThrow();
+        assertEquals("source (1)", copiedRoot.getName());
+        assertEquals("/source (1)", copiedRoot.getFullPath());
+        assertEquals(copiedRoot.getId(), copiedChild.getParent().getId());
+        assertEquals("/source (1)/child", copiedChild.getFullPath());
+        assertEquals(23, copiedRoot.getTotalSizeBytes());
+
+        var savedLink = org.mockito.ArgumentCaptor.forClass(FileFolderLinkEntity.class);
+        verify(linkRepository).saveAndFlush(savedLink.capture());
+        assertEquals(copiedChild.getId(), savedLink.getValue().getFolder().getId());
+        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, null));
     }
 
     @Test

@@ -6,7 +6,7 @@ import java.util.UUID;
 public record CopyObjectsCommand(
         UUID userId,
         List<ObjectReference> objects,
-        UUID destinationFolderId,
+        UUID targetFolderId,
         String ipAddress
 ) {
 }
