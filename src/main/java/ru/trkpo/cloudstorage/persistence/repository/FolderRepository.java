@@ -1,6 +1,7 @@
 package ru.trkpo.cloudstorage.persistence.repository;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import ru.trkpo.cloudstorage.persistence.entity.FolderEntity;
@@ -33,6 +34,23 @@ public interface FolderRepository extends JpaRepository<FolderEntity, UUID> {
     List<FolderEntity> findByOwner_IdAndParent_IdOrderByNameAsc(UUID ownerId, UUID parentId);
 
     Optional<FolderEntity> findByIdAndOwner_Id(UUID id, UUID ownerId);
+
+    List<FolderEntity> findByOwner_IdAndFullPathStartingWith(UUID ownerId, String prefix);
+
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            UPDATE FolderEntity f
+            SET f.fullPath = CONCAT(:newPrefix, SUBSTRING(f.fullPath, :cut))
+            WHERE f.owner.id = :ownerId
+              AND SUBSTRING(f.fullPath, 1, :length) = :oldPrefix
+            """)
+    int replacePathPrefix(
+            @Param("ownerId") UUID ownerId,
+            @Param("oldPrefix") String oldPrefix,
+            @Param("newPrefix") String newPrefix,
+            @Param("length") int length,
+            @Param("cut") int cut
+    );
 
     @Query("""
             SELECT CASE WHEN COUNT(f) > 0 THEN true ELSE false END

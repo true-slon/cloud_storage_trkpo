@@ -30,6 +30,10 @@ public class NameService {
     private record Sibling(ObjectType type, UUID id, String fullName) {
     }
 
+    public static String fullFileName(FileEntity file) {
+        return NameValidator.normalize(file.getName());
+    }
+
     public String validate(String rawName, ObjectType type) {
         Optional<NameError> error = NameValidator.validate(
                 rawName,
@@ -158,7 +162,7 @@ public class NameService {
             siblings.add(new Sibling(ObjectType.FOLDER, folder.getId(), folder.getName()));
         }
         for (FileEntity file : files) {
-            siblings.add(new Sibling(ObjectType.FILE, file.getId(), file.getName()));
+            siblings.add(new Sibling(ObjectType.FILE, file.getId(), fullFileName(file)));
         }
         return siblings;
     }
