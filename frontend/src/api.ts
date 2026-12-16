@@ -51,6 +51,22 @@ export interface FolderListing {
   totalFiles: number;
 }
 
+export type ObjectType = "FILE" | "FOLDER";
+export type FileCategory = "IMAGE" | "VIDEO" | "DOCUMENT" | "AUDIO";
+
+export interface ObjectProperties {
+  type: ObjectType;
+  id: string;
+  name: string;
+  extension: string | null;
+  mimeType: string | null;
+  category: FileCategory | null;
+  sizeBytes: number;
+  createdAt: string;
+  updatedAt: string;
+  fullPath: string;
+}
+
 interface ApiProblem {
   detail?: string;
   code?: string;
@@ -80,6 +96,13 @@ export async function resumeSession(): Promise<boolean> {
   } catch {
     clearSession();
     return false;
+  }
+
+  function hasSavedSession(): boolean {
+    return Boolean(
+      localStorage.getItem(ACCESS_TOKEN_KEY)
+        && localStorage.getItem(REFRESH_TOKEN_KEY)
+    );
   }
 }
 
@@ -182,6 +205,29 @@ export async function uploadFiles(
     method: "POST",
     body: formData
   });
+}
+
+export async function renameObject(
+  type: ObjectType,
+  id: string,
+  name: string
+): Promise<FileItem | FolderItem> {
+  const path = type === "FOLDER" ? "/api/folders" : "/api/files";
+  return request<FileItem | FolderItem>(`${path}/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name })
+  });
+}
+
+export async function getObjectProperties(
+  type: ObjectType,
+  id: string
+): Promise<ObjectProperties> {
+  const path = type === "FOLDER" ? "/api/folders" : "/api/files";
+  return request<ObjectProperties>(
+    `${path}/${encodeURIComponent(id)}/properties`
+  );
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {

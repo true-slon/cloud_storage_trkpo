@@ -19,6 +19,7 @@ import {
   type StorageQuota,
   type UserProfile
 } from "./api";
+import useObjectActions from "./hooks/useObjectActions";
 
 type AuthMode = "login" | "register";
 
@@ -338,12 +339,20 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
             <div className="file-table">
               <div className="table-head"><span>Название</span><span>Тип</span><span>Размер</span><span>Изменён</span></div>
               {listing.folders.map((folder) => (
-                <button className="file-row folder-row" key={folder.id} onClick={() => setBreadcrumbs((items) => [...items, folder])}>
-                  <span className="file-name-cell"><span className="file-icon folder-icon">▰</span><span className="file-name">{folder.folderName}</span></span>
-                  <span className="file-type">Папка</span><span className="file-size">—</span><span className="file-date">{formatDate(folder.updatedAt)}</span>
-                </button>
+                <FolderRow
+                  folder={folder}
+                  key={folder.id}
+                  onOpen={() => setBreadcrumbs((items) => [...items, folder])}
+                  onChanged={() => void loadData()}
+                />
               ))}
-              {listing.files.map((file) => <FileRow file={file} key={file.id} />)}
+              {listing.files.map((file) => (
+                <FileRow
+                  file={file}
+                  key={file.id}
+                  onChanged={() => void loadData()}
+                />
+              ))}
             </div>
           )}
 
@@ -357,11 +366,51 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
   );
 }
 
-function FileRow({ file }: { file: FileItem }) {
+function FolderRow({
+  folder,
+  onOpen,
+  onChanged
+}: {
+  folder: FolderItem;
+  onOpen: () => void;
+  onChanged: () => void;
+}) {
+  const { onContextMenu, overlays } = useObjectActions(folder, { onChanged });
+  return (
+    <div
+      className="file-row folder-row"
+      role="button"
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") onOpen();
+      }}
+      onContextMenu={onContextMenu}
+    >
+      <span className="file-name-cell">
+        <span className="file-icon folder-icon">▰</span>
+        <span className="file-name">{folder.folderName}</span>
+      </span>
+      <span className="file-type">Папка</span>
+      <span className="file-size">—</span>
+      <span className="file-date">{formatDate(folder.updatedAt)}</span>
+      {overlays}
+    </div>
+  );
+}
+
+function FileRow({
+  file,
+  onChanged
+}: {
+  file: FileItem;
+  onChanged: () => void;
+}) {
+  const { onContextMenu, overlays } = useObjectActions(file, { onChanged });
   const extension = file.fileExtension ? `.${file.fileExtension}` : "";
   const icon = file.mimeType.startsWith("image/") ? "▧" : file.mimeType.startsWith("video/") ? "▷" : "▤";
   return (
-    <div className="file-row">
+    <div className="file-row" onContextMenu={onContextMenu}>
       <span className="file-name-cell">
         <span className={`file-icon ${file.mimeType.startsWith("image/") ? "image-icon" : "document-icon"}`}>{icon}</span>
         <span className="file-name">{file.fileName}{extension}</span>
@@ -369,6 +418,7 @@ function FileRow({ file }: { file: FileItem }) {
       <span className="file-type">{file.mimeType}</span>
       <span className="file-size">{formatBytes(file.fileSizeBytes)}</span>
       <span className="file-date">{formatDate(file.updatedAt)}</span>
+      {overlays}
     </div>
   );
 }
