@@ -53,6 +53,25 @@ export interface FolderListing {
 
 export type ObjectType = "FILE" | "FOLDER";
 export type FileCategory = "IMAGE" | "VIDEO" | "DOCUMENT" | "AUDIO";
+export type MoveConflictResolution = "REPLACE" | "SKIP" | "RENAME";
+export type MoveItemStatus = "MOVED" | "UNCHANGED" | "CONFLICT" | "SKIPPED";
+
+export interface MoveObjectInput {
+  type: ObjectType;
+  id: string;
+  resolution?: MoveConflictResolution;
+  newName?: string;
+}
+
+export interface MoveItemResult {
+  type: ObjectType;
+  id: string;
+  status: MoveItemStatus;
+}
+
+export interface MoveObjectsResponse {
+  results: MoveItemResult[];
+}
 
 export interface ObjectProperties {
   type: ObjectType;
@@ -272,10 +291,10 @@ export async function generateCopyName({
 }
 
 export async function moveObjects(
-  items: Array<{ type: ObjectType; id: string }>,
+  items: MoveObjectInput[],
   targetFolderId?: string | null
-): Promise<void> {
-  return request<void>("/api/objects/move", {
+): Promise<MoveObjectsResponse> {
+  const response = await request<unknown>("/api/objects/move", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -283,6 +302,61 @@ export async function moveObjects(
       ...(targetFolderId == null ? {} : { targetFolderId })
     })
   });
+  return parseMoveObjectsResponse(response, items);
+}
+
+function parseMoveObjectsResponse(
+  value: unknown,
+  requestedItems: MoveObjectInput[]
+): MoveObjectsResponse {
+  if (!isRecord(value) || !Array.isArray(value.results)) {
+    throw new Error("Сервер вернул некорректный результат перемещения");
+  }
+
+  const expected = new Set(requestedItems.map((item) => `${item.type}:${item.id}`));
+  if (expected.size !== requestedItems.length || value.results.length !== requestedItems.length) {
+    throw new Error("Сервер вернул неполные результаты перемещения");
+  }
+
+  const seen = new Set<string>();
+  const results = value.results.map((candidate): MoveItemResult => {
+    if (
+      !isRecord(candidate)
+      || !isObjectType(candidate.type)
+      || typeof candidate.id !== "string"
+      || !isMoveItemStatus(candidate.status)
+    ) {
+      throw new Error("Сервер вернул некорректный результат перемещения");
+    }
+
+    const key = `${candidate.type}:${candidate.id}`;
+    if (!expected.has(key) || seen.has(key)) {
+      throw new Error("Сервер вернул некорректный результат перемещения");
+    }
+    seen.add(key);
+    return {
+      type: candidate.type,
+      id: candidate.id,
+      status: candidate.status
+    };
+  });
+
+  return { results };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isObjectType(value: unknown): value is ObjectType {
+  return value === "FILE" || value === "FOLDER";
+}
+
+function isMoveItemStatus(value: unknown): value is MoveItemStatus {
+  return value === "MOVED"
+    || value === "UNCHANGED"
+    || value === "CONFLICT"
+    || value === "SKIPPED";
 }
 
 export async function getObjectProperties(
