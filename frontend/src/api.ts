@@ -428,6 +428,16 @@ function isMoveItemStatus(value: unknown): value is MoveItemStatus {
     || value === "SKIPPED";
 }
 
+export async function moveToTrash(objects: { type: ObjectType; id: string }[]): Promise<void> {
+  const ids = (type: ObjectType) =>
+    objects.filter((object) => object.type === type).map((object) => object.id);
+  await request("/api/trash", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fileIds: ids("FILE"), folderIds: ids("FOLDER") })
+  });
+}
+
 export async function getObjectProperties(
   type: ObjectType,
   id: string
