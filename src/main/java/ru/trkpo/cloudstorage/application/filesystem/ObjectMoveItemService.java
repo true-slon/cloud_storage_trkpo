@@ -72,6 +72,10 @@ public class ObjectMoveItemService {
             return ObjectMoveStatus.UNCHANGED;
         }
 
+        var now = clock.now();
+        file.markModified(now);
+        fileRepository.saveAndFlush(file);
+
         var destinationLink = links.stream()
                 .filter(link -> link.getFolder().getId().equals(destination.getId()))
                 .findFirst();
@@ -87,7 +91,7 @@ public class ObjectMoveItemService {
                     new FileFolderLinkId(fileId, destination.getId()),
                     file,
                     destination,
-                    clock.now()
+                    now
             ));
         }
 

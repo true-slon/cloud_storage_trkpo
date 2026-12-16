@@ -112,4 +112,8 @@ public class FileEntity {
     public Instant getUpdatedAt() {
         return updatedAt;
     }
+
+    public void markModified(Instant modifiedAt) {
+        this.updatedAt = modifiedAt;
+    }
 }
