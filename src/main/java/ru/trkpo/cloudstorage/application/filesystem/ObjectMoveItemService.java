@@ -12,6 +12,7 @@ import ru.trkpo.cloudstorage.persistence.repository.FolderRepository;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -43,11 +44,9 @@ public class ObjectMoveItemService {
             ObjectReference object,
             UUID destinationFolderId
     ) {
-        FolderEntity destination = requireOwnedFolder(
-                destinationFolderId,
-                userId,
-                ObjectMoveError.TARGET_FOLDER_NOT_FOUND
-        );
+        FolderEntity destination = destinationFolderId == null
+                ? null
+                : requireOwnedFolder(destinationFolderId, userId, ObjectMoveError.TARGET_FOLDER_NOT_FOUND);
         ObjectMoveStatus status = switch (object.type()) {
             case FILE -> moveFile(userId, object.id(), destination);
             case FOLDER -> moveFolder(userId, object.id(), destination);
@@ -66,23 +65,24 @@ public class ObjectMoveItemService {
         if (links.stream().anyMatch(link -> !link.getFolder().getOwner().getId().equals(userId))) {
             throw new ObjectMoveException(ObjectMoveError.ACCESS_DENIED);
         }
-        boolean alreadyOnlyInDestination = !links.isEmpty()
-                && links.stream().allMatch(link -> link.getFolder().getId().equals(destination.getId()));
+        boolean alreadyOnlyInDestination = destination == null
+                ? links.isEmpty()
+                : !links.isEmpty()
+                        && links.stream().allMatch(link -> link.getFolder().getId().equals(destination.getId()));
         if (alreadyOnlyInDestination) {
             return ObjectMoveStatus.UNCHANGED;
         }
 
-        var destinationLink = links.stream()
-                .filter(link -> link.getFolder().getId().equals(destination.getId()))
-                .findFirst();
         var linksToRemove = links.stream()
-                .filter(link -> !link.getFolder().getId().equals(destination.getId()))
+                .filter(link -> destination == null || !link.getFolder().getId().equals(destination.getId()))
                 .toList();
         if (!linksToRemove.isEmpty()) {
             fileFolderLinkRepository.deleteAll(linksToRemove);
             fileFolderLinkRepository.flush();
         }
-        if (destinationLink.isEmpty()) {
+        if (destination != null && links.stream().noneMatch(
+                link -> link.getFolder().getId().equals(destination.getId())
+        )) {
             fileFolderLinkRepository.saveAndFlush(new FileFolderLinkEntity(
                     new FileFolderLinkId(fileId, destination.getId()),
                     file,
@@ -93,24 +93,31 @@ public class ObjectMoveItemService {
 
         Set<UUID> affectedFolderIds = new HashSet<>();
         links.forEach(link -> affectedFolderIds.add(link.getFolder().getId()));
-        if (links.isEmpty()) {
+        if (links.isEmpty() || destination == null) {
             affectedFolderIds.add(null);
         }
-        affectedFolderIds.add(destination.getId());
+        if (destination != null) {
+            affectedFolderIds.add(destination.getId());
+        }
         invalidateListings(userId, affectedFolderIds);
         return ObjectMoveStatus.MOVED;
     }
 
     private ObjectMoveStatus moveFolder(UUID userId, UUID folderId, FolderEntity destination) {
         FolderEntity folder = requireOwnedFolder(folderId, userId, ObjectMoveError.OBJECT_NOT_FOUND);
-        if (folder.getParent() != null && folder.getParent().getId().equals(destination.getId())) {
+        UUID destinationId = destination == null ? null : destination.getId();
+        UUID sourceParentId = folder.getParent() == null ? null : folder.getParent().getId();
+        if (Objects.equals(sourceParentId, destinationId)) {
             return ObjectMoveStatus.UNCHANGED;
         }
 
         String oldPath = folder.getFullPath();
-        String newPath = destination.getFullPath() + "/" + folder.getName();
-        String destinationPath = destination.getFullPath();
-        if (destinationPath.equals(oldPath) || destinationPath.startsWith(oldPath + "/")) {
+        String newPath = destination == null
+                ? "/" + folder.getName()
+                : destination.getFullPath() + "/" + folder.getName();
+        String destinationPath = destination == null ? null : destination.getFullPath();
+        if (destinationPath != null
+                && (destinationPath.equals(oldPath) || destinationPath.startsWith(oldPath + "/"))) {
             throw new ObjectMoveException(ObjectMoveError.CANNOT_MOVE_TO_SELF_OR_DESCENDANT);
         }
 
@@ -123,7 +130,6 @@ public class ObjectMoveItemService {
 
         var now = clock.now();
         Set<UUID> affectedFolderIds = new HashSet<>();
-        UUID sourceParentId = folder.getParent() == null ? null : folder.getParent().getId();
         for (FolderEntity affected : affectedFolders) {
             String updatedPath = newPath + affected.getFullPath().substring(oldPath.length());
             FolderEntity updatedParent = affected.getId().equals(folderId)
@@ -135,7 +141,7 @@ public class ObjectMoveItemService {
 
         folderRepository.saveAllAndFlush(affectedFolders);
         affectedFolderIds.add(sourceParentId);
-        affectedFolderIds.add(destination.getId());
+        affectedFolderIds.add(destinationId);
         invalidateListings(userId, affectedFolderIds);
         return ObjectMoveStatus.MOVED;
     }

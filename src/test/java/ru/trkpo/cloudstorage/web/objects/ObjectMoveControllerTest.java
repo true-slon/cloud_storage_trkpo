@@ -74,6 +74,36 @@ class ObjectMoveControllerTest {
     }
 
     @Test
+    void acceptsMissingDestinationFolderAsRoot() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID fileId = UUID.randomUUID();
+        when(service.move(any())).thenReturn(new MoveObjectsResponse(List.of(new MoveItemResult(
+                MoveObjectType.FILE,
+                fileId,
+                ObjectMoveStatus.MOVED
+        ))));
+
+        mockMvc.perform(post("/api/objects/move")
+                        .requestAttr(AccessTokenFilter.AUTHENTICATED_USER_ID, userId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "objects": [{"type": "FILE", "id": "%s"}]
+                                }
+                                """.formatted(fileId)))
+                .andExpect(status().isOk());
+
+        var command = forClass(MoveObjectsCommand.class);
+        verify(service).move(command.capture());
+        assertEquals(new MoveObjectsCommand(
+                userId,
+                List.of(new ObjectReference(MoveObjectType.FILE, fileId)),
+                null,
+                "127.0.0.1"
+        ), command.getValue());
+    }
+
+    @Test
     void mapsMovingFolderIntoItselfToRussianProblemResponse() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID folderId = UUID.randomUUID();

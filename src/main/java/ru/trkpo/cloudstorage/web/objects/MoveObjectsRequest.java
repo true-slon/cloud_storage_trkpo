@@ -10,6 +10,6 @@ import java.util.UUID;
 
 public record MoveObjectsRequest(
         @NotEmpty List<@NotNull @Valid ObjectReference> objects,
-        @NotNull UUID destinationFolderId
+        UUID destinationFolderId
 ) {
 }
