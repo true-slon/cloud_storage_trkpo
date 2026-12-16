@@ -10,11 +10,12 @@ import ru.trkpo.cloudstorage.application.audit.OperationLogService;
 import ru.trkpo.cloudstorage.application.filesystem.FolderError;
 import ru.trkpo.cloudstorage.application.filesystem.FolderException;
 import ru.trkpo.cloudstorage.web.api.ApiProblem;
+import ru.trkpo.cloudstorage.web.objects.ObjectNameController;
 import ru.trkpo.cloudstorage.web.security.AccessTokenFilter;
 
 import java.util.UUID;
 
-@RestControllerAdvice(assignableTypes = FolderController.class)
+@RestControllerAdvice(assignableTypes = {FolderController.class, ObjectNameController.class})
 public class FolderExceptionHandler {
 
     private final OperationLogService operationLogService;

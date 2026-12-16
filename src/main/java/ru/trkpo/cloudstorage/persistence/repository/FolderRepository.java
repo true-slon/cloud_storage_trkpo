@@ -11,6 +11,23 @@ import java.util.UUID;
 
 public interface FolderRepository extends JpaRepository<FolderEntity, UUID> {
 
+    @Query("""
+            SELECT f FROM FolderEntity f
+            WHERE f.owner.id = :ownerId
+              AND f.parent.id = :parentId
+            """)
+    List<FolderEntity> findActiveInFolder(
+            @Param("ownerId") UUID ownerId,
+            @Param("parentId") UUID parentId
+    );
+
+    @Query("""
+            SELECT f FROM FolderEntity f
+            WHERE f.owner.id = :ownerId
+              AND f.parent IS NULL
+            """)
+    List<FolderEntity> findActiveInRoot(@Param("ownerId") UUID ownerId);
+
     List<FolderEntity> findByOwner_IdAndParentIsNullOrderByNameAsc(UUID ownerId);
 
     List<FolderEntity> findByOwner_IdAndParent_IdOrderByNameAsc(UUID ownerId, UUID parentId);

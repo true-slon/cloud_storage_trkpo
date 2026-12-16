@@ -14,6 +14,30 @@ public interface FileRepository extends JpaRepository<FileEntity, UUID> {
             SELECT f FROM FileEntity f
             WHERE f.owner.id = :ownerId
               AND f.deleted = false
+              AND EXISTS (
+                    SELECT l.id FROM FileFolderLinkEntity l
+                    WHERE l.file.id = f.id AND l.folder.id = :folderId
+              )
+            """)
+    List<FileEntity> findActiveInFolder(
+            @Param("ownerId") UUID ownerId,
+            @Param("folderId") UUID folderId
+    );
+
+    @Query("""
+            SELECT f FROM FileEntity f
+            WHERE f.owner.id = :ownerId
+              AND f.deleted = false
+              AND NOT EXISTS (
+                    SELECT l.id FROM FileFolderLinkEntity l WHERE l.file.id = f.id
+              )
+            """)
+    List<FileEntity> findActiveInRoot(@Param("ownerId") UUID ownerId);
+
+    @Query("""
+            SELECT f FROM FileEntity f
+            WHERE f.owner.id = :ownerId
+              AND f.deleted = false
               AND (
                     (:folderId IS NULL AND NOT EXISTS (
                         SELECT l.id FROM FileFolderLinkEntity l WHERE l.file.id = f.id
