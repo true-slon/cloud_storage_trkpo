@@ -2,8 +2,6 @@ package ru.trkpo.cloudstorage.persistence.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
@@ -15,7 +13,6 @@ import java.util.UUID;
 public class UserEntity {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
     @Column(nullable = false, length = 320)
@@ -40,6 +37,24 @@ public class UserEntity {
     private Instant updatedAt;
 
     protected UserEntity() {
+    }
+
+    public UserEntity(
+            UUID id,
+            String email,
+            String passwordHash,
+            String displayName,
+            long storageLimitBytes,
+            Instant createdAt
+    ) {
+        this.id = id;
+        this.email = email;
+        this.passwordHash = passwordHash;
+        this.displayName = displayName;
+        this.storageUsedBytes = 0;
+        this.storageLimitBytes = storageLimitBytes;
+        this.createdAt = createdAt;
+        this.updatedAt = createdAt;
     }
 
     public UUID getId() {

@@ -46,3 +46,5 @@ mvn test
 - `ru.trkpo.cloudstorage.application.scheduler` — каркас фоновых задач на `ClockPort`.
 
 `OperationLogService` записывает успешную операцию в текущей транзакции, а отказ — в отдельной, чтобы запись сохранялась при откате исходной операции. Для планировщика задайте `SCHEDULER_FIXED_DELAY` (по умолчанию `PT1M`); каждая задача `ScheduledTask` получает единый снимок времени от `ClockPort`.
+
+Регистрация доступна через `POST /app/v1/auth/register`. Поле `displayName` необязательно; если его нет, используется часть email до `@`. Пароли хранятся в виде BCrypt-хеша.
