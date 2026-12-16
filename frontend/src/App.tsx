@@ -19,6 +19,7 @@ import {
   type StorageQuota,
   type UserProfile
 } from "./api";
+import { AUTH_MESSAGES, validateEmail, validatePassword } from "./utils/authValidation";
 
 type AuthMode = "login" | "register";
 
@@ -52,26 +53,53 @@ function App() {
 }
 
 function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void }) {
-  const [mode, setMode] = useState<AuthMode>("login");
+  const [mode, setMode] = useState<AuthMode>(
+    () => window.location.hash === "#register" ? "register" : "login"
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [emailError, setEmailError] = useState("");
+  const [passwordError, setPasswordError] = useState("");
   const isRegister = mode === "register";
+
+  useEffect(() => {
+    function syncModeWithHash() {
+      setMode(window.location.hash === "#register" ? "register" : "login");
+      setError("");
+      setEmailError("");
+      setPasswordError("");
+    }
+    window.addEventListener("hashchange", syncModeWithHash);
+    return () => window.removeEventListener("hashchange", syncModeWithHash);
+  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || !email.trim() || !password) return;
+    if (isRegister) {
+      const invalidEmail = validateEmail(email);
+      const shortPassword = validatePassword(password);
+      setEmailError(invalidEmail ?? "");
+      setPasswordError(shortPassword ?? "");
+      if (invalidEmail || shortPassword) return;
+    }
     setBusy(true);
     setError("");
     try {
       if (isRegister) {
-        await register(email, password, displayName);
+        await register(email.trim(), password, displayName);
       }
-      await login(email, password);
+      await login(email.trim(), password);
       onAuthenticated();
     } catch (reason) {
-      setError(messageFor(reason));
+      if (isRegister && reason instanceof ApiError && reason.code === "USER_ALREADY_EXISTS") {
+        setError(AUTH_MESSAGES.USER_ALREADY_EXISTS);
+      } else {
+        setError(isRegister ? messageFor(reason) : loginMessageFor(reason));
+      }
     } finally {
       setBusy(false);
     }
@@ -84,7 +112,7 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void }) {
         <p className="eyebrow">{isRegister ? "ВАШЕ ПРОСТРАНСТВО" : "С ВОЗВРАЩЕНИЕМ"}</p>
         <h1>{isRegister ? "Создайте аккаунт" : "Войдите в хранилище"}</h1>
         <p className="muted">{isRegister ? "Сохраняйте важное в одном месте." : "Ваши файлы уже ждут вас."}</p>
-        <form onSubmit={submit} className="auth-form">
+        <form onSubmit={submit} className="auth-form" noValidate>
           {isRegister && (
             <label>
               Имя <span className="optional">необязательно</span>
@@ -96,21 +124,32 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void }) {
             <input
               type="email"
               value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                setEmailError("");
+                setError("");
+              }}
               autoComplete="email"
-              required
+              aria-invalid={Boolean(emailError)}
+              aria-describedby={emailError ? "auth-email-error" : undefined}
             />
+            {emailError && <span className="auth-field-error" id="auth-email-error" role="alert">{emailError}</span>}
           </label>
           <label>
             Пароль
             <input
               type="password"
               value={password}
-              onChange={(event) => setPassword(event.target.value)}
+              onChange={(event) => {
+                setPassword(event.target.value);
+                setPasswordError("");
+                setError("");
+              }}
               autoComplete={isRegister ? "new-password" : "current-password"}
-              minLength={isRegister ? 8 : undefined}
-              required
+              aria-invalid={Boolean(passwordError)}
+              aria-describedby={passwordError ? "auth-password-error" : undefined}
             />
+            {passwordError && <span className="auth-field-error" id="auth-password-error" role="alert">{passwordError}</span>}
           </label>
           {error && <Notice tone="error">{error}</Notice>}
           <button className="button button-primary button-wide" disabled={busy || !email || !password}>
@@ -119,16 +158,18 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void }) {
         </form>
         <p className="auth-switch">
           {isRegister ? "Уже есть аккаунт?" : "Впервые здесь?"}{" "}
-          <button
-            type="button"
+          <a
+            href={isRegister ? "#login" : "#register"}
             className="text-button"
             onClick={() => {
               setError("");
+              setEmailError("");
+              setPasswordError("");
               setMode(isRegister ? "login" : "register");
             }}
           >
-            {isRegister ? "Войти" : "Создать аккаунт"}
-          </button>
+            {isRegister ? "Войти" : "Зарегистрироваться"}
+          </a>
         </p>
       </section>
       <p className="auth-footnote">Локальная версия · Cloud Storage</p>
@@ -398,6 +439,16 @@ function messageFor(reason: unknown): string {
   }
   if (reason instanceof Error) return reason.message;
   return "Не удалось выполнить операцию. Попробуйте ещё раз.";
+}
+
+function loginMessageFor(reason: unknown): string {
+  if (
+    reason instanceof ApiError
+    && (reason.code === "INVALID_CREDENTIALS" || reason.status === 401)
+  ) {
+    return AUTH_MESSAGES.INVALID_CREDENTIALS;
+  }
+  return messageFor(reason);
 }
 
 function formatBytes(bytes: number): string {
