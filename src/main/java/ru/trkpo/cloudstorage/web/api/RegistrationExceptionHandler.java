@@ -3,6 +3,7 @@ package ru.trkpo.cloudstorage.web.api;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -14,6 +15,8 @@ import ru.trkpo.cloudstorage.application.auth.RegistrationError;
 import ru.trkpo.cloudstorage.application.auth.RegistrationException;
 import ru.trkpo.cloudstorage.web.auth.RegistrationController;
 
+import java.net.URI;
+
 @RestControllerAdvice(assignableTypes = RegistrationController.class)
 public class RegistrationExceptionHandler {
 
@@ -23,52 +26,51 @@ public class RegistrationExceptionHandler {
         this.operationLogService = operationLogService;
     }
 
-    @ExceptionHandler(RegistrationException.class)
-    public ResponseEntity<ApiProblem> handleRegistrationException(
-            RegistrationException exception,
+    @ExceptionHandler({
+            RegistrationException.class,
+            MethodArgumentNotValidException.class,
+            HttpMessageNotReadableException.class
+    })
+    public ResponseEntity<ProblemDetail> handleRegistrationError(
+            Exception exception,
             HttpServletRequest request
     ) {
-        return error(exception.getError(), request);
+        return error(errorFor(exception), request);
     }
 
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ApiProblem> handleValidationException(
-            MethodArgumentNotValidException exception,
+    private ResponseEntity<ProblemDetail> error(
+            RegistrationError error,
             HttpServletRequest request
     ) {
-        var errors = exception.getBindingResult();
-        RegistrationError error;
-        if (errors.hasFieldErrors("email")) {
-            error = RegistrationError.INVALID_EMAIL;
-        } else if (errors.hasFieldErrors("password")) {
-            error = RegistrationError.PASSWORD_TOO_SHORT;
-        } else if (errors.hasFieldErrors("displayName")) {
-            error = RegistrationError.INVALID_DISPLAY_NAME;
-        } else {
-            error = RegistrationError.INVALID_REQUEST;
-        }
-        return error(error, request);
-    }
-
-    @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<ApiProblem> handleUnreadableRequest(HttpServletRequest request) {
-        return error(RegistrationError.INVALID_REQUEST, request);
-    }
-
-    private ResponseEntity<ApiProblem> error(RegistrationError error, HttpServletRequest request) {
         operationLogService.recordFailure(
                 new OperationContext(null, "USER_REGISTER", "USER", null, request.getRemoteAddr()),
                 error.detail()
         );
-        var problem = new ApiProblem(
-                "about:blank",
-                "Bad Request",
-                HttpStatus.BAD_REQUEST.value(),
-                error.detail(),
-                error.code()
-        );
-        return ResponseEntity.badRequest()
+        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, error.detail());
+        problem.setType(URI.create("about:blank"));
+        problem.setTitle(HttpStatus.BAD_REQUEST.getReasonPhrase());
+        problem.setProperty("code", error.code());
+        return ResponseEntity.status(problem.getStatus())
                 .contentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .body(problem);
+    }
+
+    private static RegistrationError errorFor(Exception exception) {
+        if (exception instanceof RegistrationException registrationException) {
+            return registrationException.getError();
+        }
+        if (exception instanceof MethodArgumentNotValidException validationException) {
+            var errors = validationException.getBindingResult();
+            if (errors.hasFieldErrors("email")) {
+                return RegistrationError.INVALID_EMAIL;
+            }
+            if (errors.hasFieldErrors("password")) {
+                return RegistrationError.PASSWORD_TOO_SHORT;
+            }
+            if (errors.hasFieldErrors("displayName")) {
+                return RegistrationError.INVALID_DISPLAY_NAME;
+            }
+        }
+        return RegistrationError.INVALID_REQUEST;
     }
 }
