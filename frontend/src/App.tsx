@@ -4,6 +4,7 @@ import {
   ApiError,
   checkQuota,
   clearSession,
+  copyObjects,
   createFolder,
   getFolderListing,
   getProfile,
@@ -167,6 +168,7 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
   const [notice, setNotice] = useState<{ text: string; tone: "error" | "success" } | null>(null);
   const [selectedObjects, setSelectedObjects] = useState<DriveObject[]>([]);
   const [showMoveDialog, setShowMoveDialog] = useState(false);
+  const [showCopyDialog, setShowCopyDialog] = useState(false);
   const [moveConflictFlow, setMoveConflictFlow] = useState<MoveConflictFlow | null>(null);
   const currentFolder = breadcrumbs.at(-1) ?? null;
   const activeMoveConflict = moveConflictFlow?.conflicts[0] ?? null;
@@ -272,7 +274,16 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
     if (item && !selectedObjects.some((selected) => objectKey(selected) === objectKey(item))) {
       setSelectedObjects([item]);
     }
+    setShowCopyDialog(false);
     setShowMoveDialog(true);
+  }
+
+  function openCopyDialog(item?: DriveObject) {
+    if (item && !selectedObjects.some((selected) => objectKey(selected) === objectKey(item))) {
+      setSelectedObjects([item]);
+    }
+    setShowMoveDialog(false);
+    setShowCopyDialog(true);
   }
 
   async function moveToFolder(items: DriveObject[], targetFolderId: string | null) {
@@ -319,6 +330,35 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
       }
     } catch (reason) {
       setNotice({ text: messageFor(reason), tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyToFolder(items: DriveObject[], targetFolderId: string | null) {
+    setShowCopyDialog(false);
+    if (!items.length) return;
+
+    setBusy(true);
+    setNotice(null);
+    try {
+      const response = await copyObjects(
+        items.map((item) => {
+          const { type, id } = toObjectRef(item);
+          return { type, id };
+        }),
+        targetFolderId
+      );
+      setSelectedObjects([]);
+      setNotice({
+        text: response.results.length === 1
+          ? "Объект скопирован"
+          : `Скопировано объектов: ${response.results.length}`,
+        tone: "success"
+      });
+      await loadData();
+    } catch (reason) {
+      setNotice({ text: copyErrorMessage(reason), tone: "error" });
     } finally {
       setBusy(false);
     }
@@ -547,6 +587,9 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
                   <button type="button" className="button button-secondary" onClick={() => openMoveDialog()}>
                     Переместить
                   </button>
+                  <button type="button" className="button button-secondary" onClick={() => openCopyDialog()}>
+                    Копировать
+                  </button>
                   <button
                     type="button"
                     className="button button-quiet"
@@ -583,6 +626,7 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
                     setBreadcrumbs((items) => [...items, folder]);
                   }}
                   onMove={() => openMoveDialog(folder)}
+                  onCopy={() => openCopyDialog(folder)}
                   onDragStart={startDragging}
                   onDrop={dropOnFolder}
                   onChanged={() => void loadData()}
@@ -595,6 +639,7 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
                   selected={selectedObjects.some((item) => objectKey(item) === objectKey(file))}
                   onSelect={(additive) => selectObject(file, additive)}
                   onMove={() => openMoveDialog(file)}
+                  onCopy={() => openCopyDialog(file)}
                   onDragStart={startDragging}
                   onChanged={() => void loadData()}
                 />
@@ -606,6 +651,13 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
             <FolderPickerDialog
               onClose={() => setShowMoveDialog(false)}
               onSelect={(targetFolderId) => void moveToFolder(selectedObjects, targetFolderId)}
+            />
+          )}
+          {showCopyDialog && (
+            <FolderPickerDialog
+              operation="copy"
+              onClose={() => setShowCopyDialog(false)}
+              onSelect={(targetFolderId) => void copyToFolder(selectedObjects, targetFolderId)}
             />
           )}
           {moveConflictFlow && activeMoveConflict && (
@@ -637,6 +689,7 @@ function FolderRow({
   onSelect,
   onOpen,
   onMove,
+  onCopy,
   onDragStart,
   onDrop,
   onChanged
@@ -646,11 +699,12 @@ function FolderRow({
   onSelect: (additive: boolean) => void;
   onOpen: () => void;
   onMove: () => void;
+  onCopy: () => void;
   onDragStart: (event: DragEvent<HTMLDivElement>, item: DriveObject) => void;
   onDrop: (event: DragEvent<HTMLDivElement>, folder: FolderItem) => void;
   onChanged: () => void;
 }) {
-  const { onContextMenu, overlays } = useObjectActions(folder, { onChanged, onMove });
+  const { onContextMenu, overlays } = useObjectActions(folder, { onChanged, onMove, onCopy });
   return (
     <div
       className={`file-row folder-row${selected ? " is-selected" : ""}`}
@@ -693,6 +747,7 @@ function FileRow({
   selected,
   onSelect,
   onMove,
+  onCopy,
   onDragStart,
   onChanged
 }: {
@@ -700,10 +755,11 @@ function FileRow({
   selected: boolean;
   onSelect: (additive: boolean) => void;
   onMove: () => void;
+  onCopy: () => void;
   onDragStart: (event: DragEvent<HTMLDivElement>, item: DriveObject) => void;
   onChanged: () => void;
 }) {
-  const { onContextMenu, overlays } = useObjectActions(file, { onChanged, onMove });
+  const { onContextMenu, overlays } = useObjectActions(file, { onChanged, onMove, onCopy });
   const extension = file.fileExtension ? `.${file.fileExtension}` : "";
   const icon = file.mimeType.startsWith("image/") ? "▧" : file.mimeType.startsWith("video/") ? "▷" : "▤";
   return (
@@ -781,6 +837,18 @@ function messageFor(reason: unknown): string {
   }
   if (reason instanceof Error) return reason.message;
   return "Не удалось выполнить операцию. Попробуйте ещё раз.";
+}
+
+function copyErrorMessage(reason: unknown): string {
+  if (reason instanceof ApiError) {
+    if (reason.status === 507 || reason.code === "STORAGE_QUOTA_EXCEEDED") {
+      return "Недостаточно места в хранилище";
+    }
+    if (reason.code === "CANNOT_MOVE_TO_SELF_OR_DESCENDANT") {
+      return "Нельзя поместить папку в саму себя или в её подпапку";
+    }
+  }
+  return messageFor(reason);
 }
 
 function formatBytes(bytes: number): string {
