@@ -11,6 +11,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.time.Duration;
 import java.util.Comparator;
 import java.util.Objects;
@@ -72,7 +73,8 @@ public class FfmpegMediaConverter implements MediaConverter {
             Path workDirectory
     ) throws IOException, InterruptedException {
         Path inputPath = workDirectory.resolve("input");
-        Path outputPath = workDirectory.resolve("converted." + outputFormat.extension());
+        String extension = outputFormat.name().toLowerCase(Locale.ROOT);
+        Path outputPath = workDirectory.resolve("converted." + extension);
         Path errorPath = workDirectory.resolve("ffmpeg-errors.log");
         Files.copy(source, inputPath);
 
@@ -86,7 +88,7 @@ public class FfmpegMediaConverter implements MediaConverter {
                 "-i",
                 inputPath.toString(),
                 "-f",
-                outputFormat.extension(),
+                extension,
                 outputPath.toString()
         )
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
