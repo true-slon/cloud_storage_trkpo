@@ -6,9 +6,12 @@ import org.springframework.data.repository.query.Param;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface FileRepository extends JpaRepository<FileEntity, UUID> {
+
+    Optional<FileEntity> findByIdAndOwner_Id(UUID id, UUID ownerId);
 
     @Query("""
             SELECT f FROM FileEntity f

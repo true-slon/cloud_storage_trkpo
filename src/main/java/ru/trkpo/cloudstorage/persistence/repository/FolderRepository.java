@@ -17,6 +17,8 @@ public interface FolderRepository extends JpaRepository<FolderEntity, UUID> {
 
     Optional<FolderEntity> findByIdAndOwner_Id(UUID id, UUID ownerId);
 
+    List<FolderEntity> findByOwner_IdAndFullPathStartingWith(UUID ownerId, String fullPathPrefix);
+
     @Query("""
             SELECT CASE WHEN COUNT(f) > 0 THEN true ELSE false END
             FROM FolderEntity f

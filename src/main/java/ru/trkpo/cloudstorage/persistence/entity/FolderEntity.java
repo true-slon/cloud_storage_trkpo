@@ -95,4 +95,10 @@ public class FolderEntity {
     public Instant getUpdatedAt() {
         return updatedAt;
     }
+
+    public void updateLocation(FolderEntity parent, String fullPath, Instant updatedAt) {
+        this.parent = parent;
+        this.fullPath = fullPath;
+        this.updatedAt = updatedAt;
+    }
 }
