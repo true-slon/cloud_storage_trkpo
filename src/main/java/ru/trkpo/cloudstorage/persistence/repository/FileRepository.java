@@ -49,6 +49,22 @@ public interface FileRepository extends JpaRepository<FileEntity, UUID> {
     );
 
     @Query("""
+            SELECT CASE WHEN COUNT(l) > 0 THEN true ELSE false END
+            FROM FileFolderLinkEntity l
+            WHERE l.folder.id = :folderId
+              AND l.file.owner.id = :ownerId
+              AND l.file.deleted = false
+              AND l.file.id <> :excludedFileId
+              AND LOWER(TRIM(l.file.name)) = LOWER(:name)
+            """)
+    boolean existsInFolderWithNameExcludingFile(
+            @Param("ownerId") UUID ownerId,
+            @Param("folderId") UUID folderId,
+            @Param("name") String name,
+            @Param("excludedFileId") UUID excludedFileId
+    );
+
+    @Query("""
             SELECT CASE WHEN COUNT(f) > 0 THEN true ELSE false END
             FROM FileEntity f
             WHERE f.owner.id = :ownerId

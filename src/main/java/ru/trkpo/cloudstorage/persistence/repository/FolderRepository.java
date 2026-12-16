@@ -31,4 +31,19 @@ public interface FolderRepository extends JpaRepository<FolderEntity, UUID> {
             @Param("parentId") UUID parentId,
             @Param("name") String name
     );
+
+    @Query("""
+            SELECT CASE WHEN COUNT(f) > 0 THEN true ELSE false END
+            FROM FolderEntity f
+            WHERE f.owner.id = :ownerId
+              AND f.id <> :excludedFolderId
+              AND LOWER(TRIM(f.name)) = LOWER(:name)
+              AND ((:parentId IS NULL AND f.parent IS NULL) OR f.parent.id = :parentId)
+            """)
+    boolean existsSiblingNamedExcludingFolder(
+            @Param("ownerId") UUID ownerId,
+            @Param("parentId") UUID parentId,
+            @Param("name") String name,
+            @Param("excludedFolderId") UUID excludedFolderId
+    );
 }
