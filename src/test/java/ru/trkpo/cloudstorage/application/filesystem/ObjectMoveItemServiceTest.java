@@ -111,6 +111,7 @@ class ObjectMoveItemServiceTest {
         FileFolderLinkEntity destinationLink = link(fileId, destinationId, file, destination);
         when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
         when(file.isDeleted()).thenReturn(false);
+        when(file.getName()).thenReturn("report.pdf");
         when(linkRepository.findAllByFile_Id(fileId)).thenReturn(List.of(sourceLink, destinationLink));
 
         ObjectMoveStatus status = service.move(
@@ -131,6 +132,7 @@ class ObjectMoveItemServiceTest {
         FileFolderLinkEntity destinationLink = link(fileId, destinationId, file, destination);
         when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
         when(file.isDeleted()).thenReturn(false);
+        when(file.getName()).thenReturn("report.pdf");
         when(linkRepository.findAllByFile_Id(fileId)).thenReturn(List.of(destinationLink));
 
         ObjectMoveStatus status = service.move(
@@ -146,11 +148,141 @@ class ObjectMoveItemServiceTest {
     }
 
     @Test
+    void reportsFileNameConflictWithoutChangingEitherFile() {
+        UUID fileId = UUID.randomUUID();
+        FolderEntity source = folder(UUID.randomUUID(), null, "source", "/source");
+        UserEntity owner = mock(UserEntity.class);
+        when(owner.getId()).thenReturn(userId);
+        FileEntity movingFile = new FileEntity(
+                fileId, owner, "report.pdf", "application/pdf", 10, null, "files/" + fileId,
+                false, Instant.parse("2025-01-01T00:00:00Z"), Instant.parse("2025-01-01T00:00:00Z")
+        );
+        FileFolderLinkEntity sourceLink = link(fileId, source.getId(), movingFile, source);
+        when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(movingFile));
+        when(linkRepository.findAllByFile_Id(fileId)).thenReturn(List.of(sourceLink));
+        when(folderRepository.existsSiblingNamed(userId, destinationId, "report.pdf")).thenReturn(false);
+        when(fileRepository.existsInFolderWithNameExcludingFile(
+                userId, destinationId, "report.pdf", fileId
+        )).thenReturn(true);
+
+        ObjectMoveStatus status = service.move(
+                userId,
+                new ObjectReference(MoveObjectType.FILE, fileId),
+                destinationId
+        );
+
+        assertEquals(ObjectMoveStatus.CONFLICT, status);
+        assertEquals("report.pdf", movingFile.getName());
+        verify(linkRepository, never()).deleteAll(any());
+        verify(linkRepository, never()).saveAndFlush(any(FileFolderLinkEntity.class));
+        verify(fileRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(cacheInvalidator);
+    }
+
+    @Test
+    void skipsConflictingFileWithoutChangingIt() {
+        UUID fileId = UUID.randomUUID();
+        FolderEntity source = folder(UUID.randomUUID(), null, "source", "/source");
+        FileEntity file = mock(FileEntity.class);
+        FileFolderLinkEntity sourceLink = link(fileId, source.getId(), file, source);
+        when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
+        when(file.isDeleted()).thenReturn(false);
+        when(linkRepository.findAllByFile_Id(fileId)).thenReturn(List.of(sourceLink));
+
+        ObjectMoveStatus status = service.move(
+                userId,
+                new ObjectReference(MoveObjectType.FILE, fileId, MoveConflictResolution.SKIP, null),
+                destinationId
+        );
+
+        assertEquals(ObjectMoveStatus.SKIPPED, status);
+        verify(linkRepository, never()).deleteAll(any());
+        verify(linkRepository, never()).saveAndFlush(any(FileFolderLinkEntity.class));
+        verify(fileRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(cacheInvalidator);
+    }
+
+    @Test
+    void refusesReplaceWithoutChangingTheConflictingFile() {
+        UUID fileId = UUID.randomUUID();
+        FolderEntity source = folder(UUID.randomUUID(), null, "source", "/source");
+        FileEntity file = mock(FileEntity.class);
+        FileFolderLinkEntity sourceLink = link(fileId, source.getId(), file, source);
+        when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
+        when(file.isDeleted()).thenReturn(false);
+        when(linkRepository.findAllByFile_Id(fileId)).thenReturn(List.of(sourceLink));
+
+        ObjectMoveStatus status = service.move(
+                userId,
+                new ObjectReference(MoveObjectType.FILE, fileId, MoveConflictResolution.REPLACE, null),
+                destinationId
+        );
+
+        assertEquals(ObjectMoveStatus.CONFLICT, status);
+        verify(linkRepository, never()).deleteAll(any());
+        verify(linkRepository, never()).saveAndFlush(any(FileFolderLinkEntity.class));
+        verify(fileRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(cacheInvalidator);
+    }
+
+    @Test
+    void renamesFileAndMovesItToDestination() {
+        UUID fileId = UUID.randomUUID();
+        FolderEntity source = folder(UUID.randomUUID(), null, "source", "/source");
+        UserEntity owner = mock(UserEntity.class);
+        when(owner.getId()).thenReturn(userId);
+        FileEntity file = new FileEntity(
+                fileId, owner, "report.pdf", "application/pdf", 10, null, "files/" + fileId,
+                false, Instant.parse("2025-01-01T00:00:00Z"), Instant.parse("2025-01-01T00:00:00Z")
+        );
+        FileFolderLinkEntity sourceLink = link(fileId, source.getId(), file, source);
+        Instant renamedAt = Instant.parse("2026-02-03T04:05:06Z");
+        when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
+        when(linkRepository.findAllByFile_Id(fileId)).thenReturn(List.of(sourceLink));
+        when(clock.now()).thenReturn(renamedAt);
+
+        ObjectMoveStatus status = service.move(
+                userId,
+                new ObjectReference(MoveObjectType.FILE, fileId, MoveConflictResolution.RENAME, "renamed.pdf"),
+                destinationId
+        );
+
+        assertEquals(ObjectMoveStatus.MOVED, status);
+        assertEquals("renamed.pdf", file.getName());
+        assertEquals(renamedAt, file.getUpdatedAt());
+        verify(fileRepository).saveAndFlush(file);
+        verify(linkRepository).deleteAll(List.of(sourceLink));
+        verify(linkRepository).saveAndFlush(any(FileFolderLinkEntity.class));
+    }
+
+    @Test
+    void rejectsPathAsRenamedFileName() {
+        UUID fileId = UUID.randomUUID();
+        FolderEntity source = folder(UUID.randomUUID(), null, "source", "/source");
+        FileEntity file = mock(FileEntity.class);
+        FileFolderLinkEntity sourceLink = link(fileId, source.getId(), file, source);
+        when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
+        when(file.isDeleted()).thenReturn(false);
+        when(linkRepository.findAllByFile_Id(fileId)).thenReturn(List.of(sourceLink));
+
+        ObjectMoveException exception = assertThrows(ObjectMoveException.class, () -> service.move(
+                userId,
+                new ObjectReference(MoveObjectType.FILE, fileId, MoveConflictResolution.RENAME, "../escape"),
+                destinationId
+        ));
+
+        assertEquals(ObjectMoveError.INVALID_REQUEST, exception.getError());
+        verify(linkRepository, never()).deleteAll(any());
+        verify(fileRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
     void invalidatesRootListingWhenMovingAnUnlinkedFile() {
         UUID fileId = UUID.randomUUID();
         FileEntity file = mock(FileEntity.class);
         when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
         when(file.isDeleted()).thenReturn(false);
+        when(file.getName()).thenReturn("report.pdf");
         when(linkRepository.findAllByFile_Id(fileId)).thenReturn(List.of());
 
         ObjectMoveStatus status = service.move(
@@ -197,6 +329,50 @@ class ObjectMoveItemServiceTest {
         verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, folderId));
         verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, child.getId()));
         verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, grandchild.getId()));
+    }
+
+    @Test
+    void detectsFolderNameConflictInDestinationWithoutChangingFolder() {
+        UUID folderId = UUID.randomUUID();
+        FolderEntity source = folder(folderId, null, "reports", "/reports");
+        when(folderRepository.findByIdAndOwner_Id(folderId, userId)).thenReturn(Optional.of(source));
+        when(folderRepository.existsSiblingNamedExcludingFolder(
+                userId, destinationId, "reports", folderId
+        )).thenReturn(true);
+
+        ObjectMoveStatus status = service.move(
+                userId,
+                new ObjectReference(MoveObjectType.FOLDER, folderId),
+                destinationId
+        );
+
+        assertEquals(ObjectMoveStatus.CONFLICT, status);
+        assertEquals("/reports", source.getFullPath());
+        verify(folderRepository, never()).saveAllAndFlush(any());
+        verifyNoInteractions(cacheInvalidator);
+    }
+
+    @Test
+    void renamesFolderAndRewritesItsDescendantPaths() {
+        UUID folderId = UUID.randomUUID();
+        FolderEntity source = folder(folderId, null, "reports", "/reports");
+        FolderEntity child = folder(UUID.randomUUID(), source, "2025", "/reports/2025");
+        when(folderRepository.findByIdAndOwner_Id(folderId, userId)).thenReturn(Optional.of(source));
+        when(folderRepository.findByOwner_IdAndFullPathStartingWith(userId, "/reports/"))
+                .thenReturn(List.of(child));
+        when(clock.now()).thenReturn(Instant.parse("2026-02-03T04:05:06Z"));
+
+        ObjectMoveStatus status = service.move(
+                userId,
+                new ObjectReference(MoveObjectType.FOLDER, folderId, MoveConflictResolution.RENAME, "reports-copy"),
+                destinationId
+        );
+
+        assertEquals(ObjectMoveStatus.MOVED, status);
+        assertEquals("reports-copy", source.getName());
+        assertEquals("/target/reports-copy", source.getFullPath());
+        assertEquals("/target/reports-copy/2025", child.getFullPath());
+        verify(folderRepository).saveAllAndFlush(List.of(source, child));
     }
 
     @Test

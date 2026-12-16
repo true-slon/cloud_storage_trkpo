@@ -15,8 +15,10 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -89,6 +91,47 @@ class ObjectMoveServiceTest {
                 org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.anyString()
         );
+    }
+
+    @Test
+    void keepsPerObjectConflictDecisionsIndependentWithinOneBatch() {
+        ObjectReference replace = new ObjectReference(
+                MoveObjectType.FILE, UUID.randomUUID(), MoveConflictResolution.REPLACE, null
+        );
+        ObjectReference skip = new ObjectReference(
+                MoveObjectType.FILE, UUID.randomUUID(), MoveConflictResolution.SKIP, null
+        );
+        ObjectReference rename = new ObjectReference(
+                MoveObjectType.FOLDER, UUID.randomUUID(), MoveConflictResolution.RENAME, "renamed"
+        );
+        ObjectReference noConflict = new ObjectReference(MoveObjectType.FILE, UUID.randomUUID());
+        when(itemService.move(userId, replace, destinationId)).thenReturn(ObjectMoveStatus.CONFLICT);
+        when(itemService.move(userId, skip, destinationId)).thenReturn(ObjectMoveStatus.SKIPPED);
+        when(itemService.move(userId, rename, destinationId)).thenReturn(ObjectMoveStatus.MOVED);
+        when(itemService.move(userId, noConflict, destinationId)).thenReturn(ObjectMoveStatus.MOVED);
+
+        var transactionManager = new RecordingTransactionManager();
+        ObjectMoveService transactionalService = proxy(transactionManager);
+        MoveObjectsResponse response = transactionalService.move(command(replace, skip, rename, noConflict));
+
+        assertEquals(List.of(
+                new MoveItemResult(MoveObjectType.FILE, replace.id(), ObjectMoveStatus.CONFLICT),
+                new MoveItemResult(MoveObjectType.FILE, skip.id(), ObjectMoveStatus.SKIPPED),
+                new MoveItemResult(MoveObjectType.FOLDER, rename.id(), ObjectMoveStatus.MOVED),
+                new MoveItemResult(MoveObjectType.FILE, noConflict.id(), ObjectMoveStatus.MOVED)
+        ), response.results());
+        verify(itemService, times(4)).move(
+                eq(userId),
+                org.mockito.ArgumentMatchers.any(),
+                eq(destinationId)
+        );
+        verify(operationLogService, times(2)).recordFailure(
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyString()
+        );
+        assertEquals(1, transactionManager.started);
+        assertEquals(1, transactionManager.committed);
+        assertEquals(0, transactionManager.rolledBack);
     }
 
     private MoveObjectsCommand command(ObjectReference... objects) {
