@@ -190,6 +190,10 @@ h1, h2, h3, p { margin-top: 0; }
 }
 .modal-title { margin: 0 0 16px; font-size: 18px; font-weight: 700; color: #202431; }
 .modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.move-conflict-copy { margin: 0 0 12px; color: #454a58; font-size: 13px; }
+.move-conflict-warning { margin: 0; padding: 10px 12px; border-radius: 8px; color: #805c16; background: #fff7dc; font-size: 12px; line-height: 1.5; }
+.move-conflict-actions { flex-wrap: wrap; }
+.move-conflict-actions > button:first-child { margin-right: auto; }
 .field-label { display: block; margin-bottom: 6px; font-size: 12px; color: #686e7d; }
 .field-input {
   width: 100%;

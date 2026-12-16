@@ -17,16 +17,28 @@ import {
   type FileItem,
   type FolderItem,
   type FolderListing,
+  type MoveConflictResolution,
   type ObjectType,
   type StorageQuota,
   type UserProfile
 } from "./api";
 import useObjectActions from "./hooks/useObjectActions";
 import FolderPickerDialog from "./components/FolderPickerDialog";
+import MoveConflictDialog from "./components/MoveConflictDialog";
 import { toObjectRef } from "./utils/objectModel";
 
 type AuthMode = "login" | "register";
 type DriveObject = FileItem | FolderItem;
+
+interface MoveConflictFlow {
+  targetFolderId: string | null;
+  conflicts: DriveObject[];
+  moved: number;
+  unchanged: number;
+  skipped: number;
+  replaceUnavailable: boolean;
+  message: string;
+}
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024 * 1024;
 const OBJECTS_DRAG_TYPE = "application/x-cloud-storage-objects";
@@ -155,7 +167,9 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
   const [notice, setNotice] = useState<{ text: string; tone: "error" | "success" } | null>(null);
   const [selectedObjects, setSelectedObjects] = useState<DriveObject[]>([]);
   const [showMoveDialog, setShowMoveDialog] = useState(false);
+  const [moveConflictFlow, setMoveConflictFlow] = useState<MoveConflictFlow | null>(null);
   const currentFolder = breadcrumbs.at(-1) ?? null;
+  const activeMoveConflict = moveConflictFlow?.conflicts[0] ?? null;
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -273,24 +287,116 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
     setBusy(true);
     setNotice(null);
     try {
-      await moveObjects(
+      const response = await moveObjects(
         moving.map((item) => {
           const { type, id } = toObjectRef(item);
           return { type, id };
         }),
         targetFolderId
       );
+      const statuses = new Map(
+        response.results.map((result) => [`${result.type}:${result.id}`, result.status])
+      );
+      const conflicts = moving.filter((item) => statuses.get(objectKey(item)) === "CONFLICT");
+      const counts = {
+        moved: response.results.filter((result) => result.status === "MOVED").length,
+        unchanged: response.results.filter((result) => result.status === "UNCHANGED").length,
+        skipped: response.results.filter((result) => result.status === "SKIPPED").length
+      };
       setSelectedObjects([]);
-      setNotice({
-        text: moving.length === 1 ? "Объект перемещён" : `Перемещено объектов: ${moving.length}`,
-        tone: "success"
-      });
-      await loadData();
+      if (conflicts.length) {
+        setMoveConflictFlow({
+          targetFolderId,
+          conflicts,
+          ...counts,
+          replaceUnavailable: false,
+          message: ""
+        });
+      } else {
+        setMoveConflictFlow(null);
+        setNotice({ text: moveSummary(counts), tone: "success" });
+        await loadData();
+      }
     } catch (reason) {
       setNotice({ text: messageFor(reason), tone: "error" });
     } finally {
       setBusy(false);
     }
+  }
+
+  async function resolveMoveConflict(
+    resolution: MoveConflictResolution,
+    newName?: string
+  ) {
+    const flow = moveConflictFlow;
+    const item = flow?.conflicts[0];
+    if (!flow || !item || busy) return;
+
+    const object = toObjectRef(item);
+    setBusy(true);
+    setMoveConflictFlow({ ...flow, message: "" });
+    try {
+      const response = await moveObjects([{
+        type: object.type,
+        id: object.id,
+        resolution,
+        ...(newName === undefined ? {} : { newName })
+      }], flow.targetFolderId);
+      const result = response.results[0];
+      if (!result) {
+        throw new Error("Сервер не вернул результат для конфликтующего объекта");
+      }
+
+      if (result.status === "CONFLICT") {
+        const replaceUnavailable = resolution === "REPLACE";
+        setMoveConflictFlow({
+          ...flow,
+          replaceUnavailable: flow.replaceUnavailable || replaceUnavailable,
+          message: replaceUnavailable
+            ? "Сервер пока не выполняет замену: существующий объект не изменён. Выберите «Пропустить» или «Переименовать»."
+            : "Это название уже занято в папке назначения. Укажите другое."
+        });
+        return;
+      }
+
+      const nextFlow: MoveConflictFlow = {
+        ...flow,
+        conflicts: flow.conflicts.slice(1),
+        moved: flow.moved + (result.status === "MOVED" ? 1 : 0),
+        unchanged: flow.unchanged + (result.status === "UNCHANGED" ? 1 : 0),
+        skipped: flow.skipped + (result.status === "SKIPPED" ? 1 : 0),
+        replaceUnavailable: false,
+        message: ""
+      };
+      if (nextFlow.conflicts.length) {
+        setMoveConflictFlow(nextFlow);
+        return;
+      }
+
+      setMoveConflictFlow(null);
+      setNotice({ text: moveSummary(nextFlow), tone: "success" });
+      await loadData();
+    } catch (reason) {
+      setMoveConflictFlow({ ...flow, message: messageFor(reason) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function cancelMoveConflicts() {
+    const flow = moveConflictFlow;
+    if (!flow || busy) return;
+    setMoveConflictFlow(null);
+    setSelectedObjects([]);
+    setNotice({
+      text: `Перемещение остановлено. ${moveSummary(flow)}. Конфликтующие объекты оставлены на месте: ${flow.conflicts.length}.`,
+      tone: "error"
+    });
+    void loadData();
+  }
+
+  function clearMoveConflictMessage() {
+    setMoveConflictFlow((current) => current ? { ...current, message: "" } : current);
   }
 
   function startDragging(event: DragEvent<HTMLDivElement>, item: DriveObject) {
@@ -502,6 +608,18 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
               onSelect={(targetFolderId) => void moveToFolder(selectedObjects, targetFolderId)}
             />
           )}
+          {moveConflictFlow && activeMoveConflict && (
+            <MoveConflictDialog
+              key={objectKey(activeMoveConflict)}
+              object={toObjectRef(activeMoveConflict)}
+              busy={busy}
+              message={moveConflictFlow.message}
+              replaceUnavailable={moveConflictFlow.replaceUnavailable}
+              onClearMessage={clearMoveConflictMessage}
+              onResolve={resolveMoveConflict}
+              onCancel={cancelMoveConflicts}
+            />
+          )}
 
           <footer className="page-footer">
             <span>Cloud Storage · локальная версия</span>
@@ -621,6 +739,21 @@ function isObjectReference(value: unknown): value is { type: ObjectType; id: str
   const reference = value as { type?: unknown; id?: unknown };
   return (reference.type === "FILE" || reference.type === "FOLDER")
     && typeof reference.id === "string";
+}
+
+function moveSummary({
+  moved,
+  unchanged,
+  skipped
+}: Pick<MoveConflictFlow, "moved" | "unchanged" | "skipped">): string {
+  const outcomes = [
+    moved ? `перемещено: ${moved}` : "",
+    skipped ? `пропущено: ${skipped}` : "",
+    unchanged ? `без изменений: ${unchanged}` : ""
+  ].filter(Boolean);
+  return outcomes.length
+    ? `Перемещение завершено (${outcomes.join(", ")})`
+    : "Изменений не потребовалось";
 }
 
 function Notice({
