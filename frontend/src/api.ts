@@ -60,6 +60,13 @@ const REFRESH_TOKEN_KEY = "cloud-storage.refresh-token";
 const ACCESS_TOKEN_KEY = "cloud-storage.access-token";
 let refreshInFlight: Promise<void> | null = null;
 
+function hasSavedSession(): boolean {
+  return Boolean(
+    localStorage.getItem(ACCESS_TOKEN_KEY)
+      && localStorage.getItem(REFRESH_TOKEN_KEY)
+  );
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
