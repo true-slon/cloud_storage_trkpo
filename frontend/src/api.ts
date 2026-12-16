@@ -271,6 +271,20 @@ export async function generateCopyName({
   return request<GeneratedCopyName>(`/api/objects/generate-copy-name?${params}`);
 }
 
+export async function moveObjects(
+  items: Array<{ type: ObjectType; id: string }>,
+  targetFolderId?: string | null
+): Promise<void> {
+  return request<void>("/api/objects/move", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      items,
+      ...(targetFolderId == null ? {} : { targetFolderId })
+    })
+  });
+}
+
 export async function getObjectProperties(
   type: ObjectType,
   id: string
