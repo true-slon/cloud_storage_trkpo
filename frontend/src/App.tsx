@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { ChangeEvent, FormEvent } from "react";
+import type { ChangeEvent, DragEvent, FormEvent, MouseEvent } from "react";
 import {
   ApiError,
   checkQuota,
@@ -10,20 +10,26 @@ import {
   getQuota,
   login,
   logout,
+  moveObjects,
   register,
   resumeSession,
   uploadFiles,
   type FileItem,
   type FolderItem,
   type FolderListing,
+  type ObjectType,
   type StorageQuota,
   type UserProfile
 } from "./api";
 import useObjectActions from "./hooks/useObjectActions";
+import FolderPickerDialog from "./components/FolderPickerDialog";
+import { toObjectRef } from "./utils/objectModel";
 
 type AuthMode = "login" | "register";
+type DriveObject = FileItem | FolderItem;
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024 * 1024;
+const OBJECTS_DRAG_TYPE = "application/x-cloud-storage-objects";
 
 function App() {
   const [starting, setStarting] = useState(true);
@@ -147,6 +153,8 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
   const [folderName, setFolderName] = useState("");
   const [showFolderForm, setShowFolderForm] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: "error" | "success" } | null>(null);
+  const [selectedObjects, setSelectedObjects] = useState<DriveObject[]>([]);
+  const [showMoveDialog, setShowMoveDialog] = useState(false);
   const currentFolder = breadcrumbs.at(-1) ?? null;
 
   const loadData = useCallback(async () => {
@@ -232,7 +240,98 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
   }
 
   function navigateTo(index: number) {
+    setSelectedObjects([]);
     setBreadcrumbs((current) => current.slice(0, index + 1));
+  }
+
+  function selectObject(item: DriveObject, additive: boolean) {
+    const key = objectKey(item);
+    setSelectedObjects((current) => {
+      if (!additive) return [item];
+      return current.some((selected) => objectKey(selected) === key)
+        ? current.filter((selected) => objectKey(selected) !== key)
+        : [...current, item];
+    });
+  }
+
+  function openMoveDialog(item?: DriveObject) {
+    if (item && !selectedObjects.some((selected) => objectKey(selected) === objectKey(item))) {
+      setSelectedObjects([item]);
+    }
+    setShowMoveDialog(true);
+  }
+
+  async function moveToFolder(items: DriveObject[], targetFolderId: string | null) {
+    const moving = items.filter((item) => item.parentFolderId !== targetFolderId);
+    setShowMoveDialog(false);
+    if (!moving.length) {
+      setSelectedObjects([]);
+      setNotice({ text: "Объекты уже находятся в выбранной папке", tone: "success" });
+      return;
+    }
+
+    setBusy(true);
+    setNotice(null);
+    try {
+      await moveObjects(
+        moving.map((item) => {
+          const { type, id } = toObjectRef(item);
+          return { type, id };
+        }),
+        targetFolderId
+      );
+      setSelectedObjects([]);
+      setNotice({
+        text: moving.length === 1 ? "Объект перемещён" : `Перемещено объектов: ${moving.length}`,
+        tone: "success"
+      });
+      await loadData();
+    } catch (reason) {
+      setNotice({ text: messageFor(reason), tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function startDragging(event: DragEvent<HTMLDivElement>, item: DriveObject) {
+    const items = selectedObjects.some((selected) => objectKey(selected) === objectKey(item))
+      ? selectedObjects
+      : [item];
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData(
+      OBJECTS_DRAG_TYPE,
+      JSON.stringify(items.map((selected) => {
+        const { type, id } = toObjectRef(selected);
+        return { type, id };
+      }))
+    );
+  }
+
+  function dropOnFolder(event: DragEvent<HTMLDivElement>, folder: FolderItem) {
+    event.preventDefault();
+    const payload = event.dataTransfer.getData(OBJECTS_DRAG_TYPE);
+    if (!payload || !listing) return;
+
+    let references: Array<{ type: ObjectType; id: string }>;
+    try {
+      const parsed: unknown = JSON.parse(payload);
+      if (!Array.isArray(parsed) || !parsed.every(isObjectReference)) {
+        throw new Error("Некорректный список объектов");
+      }
+      references = parsed;
+    } catch {
+      setNotice({ text: "Не удалось переместить выбранные объекты", tone: "error" });
+      return;
+    }
+
+    const available: DriveObject[] = [...listing.folders, ...listing.files];
+    const draggedObjects = references
+      .map((reference) => available.find((item) => {
+        const object = toObjectRef(item);
+        return object.type === reference.type && object.id === reference.id;
+      }))
+      .filter((item): item is DriveObject => item !== undefined);
+    if (draggedObjects.length) void moveToFolder(draggedObjects, folder.id);
   }
 
   return (
@@ -289,7 +388,10 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
           </div>
 
           <div className="breadcrumb">
-            <button onClick={() => setBreadcrumbs([])}>Мои файлы</button>
+            <button onClick={() => {
+              setSelectedObjects([]);
+              setBreadcrumbs([]);
+            }}>Мои файлы</button>
             {breadcrumbs.map((folder, index) => (
               <span className="breadcrumb-part" key={folder.id}>
                 <span className="crumb-chevron">/</span>
@@ -323,7 +425,33 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
 
           <div className="list-heading">
             <div><h2>Содержимое</h2><span>{(listing?.totalFolders ?? 0) + (listing?.totalFiles ?? 0)} объекта</span></div>
-            <button className="icon-button refresh-button" title="Обновить" onClick={() => void loadData()}>↻</button>
+            <div className="list-actions">
+              {!!(listing?.folders.length || listing?.files.length) && (
+                <button
+                  type="button"
+                  className="button button-quiet"
+                  onClick={() => setSelectedObjects([...listing.folders, ...listing.files])}
+                >
+                  Выделить всё
+                </button>
+              )}
+              {!!selectedObjects.length && (
+                <>
+                  <span className="selection-count">Выбрано: {selectedObjects.length}</span>
+                  <button type="button" className="button button-secondary" onClick={() => openMoveDialog()}>
+                    Переместить
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-quiet"
+                    onClick={() => setSelectedObjects([])}
+                  >
+                    Снять выделение
+                  </button>
+                </>
+              )}
+              <button className="icon-button refresh-button" title="Обновить" onClick={() => void loadData()}>↻</button>
+            </div>
           </div>
 
           {loading ? (
@@ -342,7 +470,15 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
                 <FolderRow
                   folder={folder}
                   key={folder.id}
-                  onOpen={() => setBreadcrumbs((items) => [...items, folder])}
+                  selected={selectedObjects.some((item) => objectKey(item) === objectKey(folder))}
+                  onSelect={(additive) => selectObject(folder, additive)}
+                  onOpen={() => {
+                    setSelectedObjects([]);
+                    setBreadcrumbs((items) => [...items, folder]);
+                  }}
+                  onMove={() => openMoveDialog(folder)}
+                  onDragStart={startDragging}
+                  onDrop={dropOnFolder}
                   onChanged={() => void loadData()}
                 />
               ))}
@@ -350,10 +486,21 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
                 <FileRow
                   file={file}
                   key={file.id}
+                  selected={selectedObjects.some((item) => objectKey(item) === objectKey(file))}
+                  onSelect={(additive) => selectObject(file, additive)}
+                  onMove={() => openMoveDialog(file)}
+                  onDragStart={startDragging}
                   onChanged={() => void loadData()}
                 />
               ))}
             </div>
+          )}
+
+          {showMoveDialog && (
+            <FolderPickerDialog
+              onClose={() => setShowMoveDialog(false)}
+              onSelect={(targetFolderId) => void moveToFolder(selectedObjects, targetFolderId)}
+            />
           )}
 
           <footer className="page-footer">
@@ -368,24 +515,48 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
 
 function FolderRow({
   folder,
+  selected,
+  onSelect,
   onOpen,
+  onMove,
+  onDragStart,
+  onDrop,
   onChanged
 }: {
   folder: FolderItem;
+  selected: boolean;
+  onSelect: (additive: boolean) => void;
   onOpen: () => void;
+  onMove: () => void;
+  onDragStart: (event: DragEvent<HTMLDivElement>, item: DriveObject) => void;
+  onDrop: (event: DragEvent<HTMLDivElement>, folder: FolderItem) => void;
   onChanged: () => void;
 }) {
-  const { onContextMenu, overlays } = useObjectActions(folder, { onChanged });
+  const { onContextMenu, overlays } = useObjectActions(folder, { onChanged, onMove });
   return (
     <div
-      className="file-row folder-row"
+      className={`file-row folder-row${selected ? " is-selected" : ""}`}
       role="button"
       tabIndex={0}
-      onClick={onOpen}
+      draggable
+      onClick={(event: MouseEvent<HTMLDivElement>) => {
+        if (event.ctrlKey || event.metaKey) {
+          event.stopPropagation();
+          onSelect(true);
+        } else {
+          onOpen();
+        }
+      }}
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") onOpen();
       }}
-      onContextMenu={onContextMenu}
+      onContextMenu={(event) => {
+        if (!selected) onSelect(false);
+        onContextMenu(event);
+      }}
+      onDragStart={(event) => onDragStart(event, folder)}
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => onDrop(event, folder)}
     >
       <span className="file-name-cell">
         <span className="file-icon folder-icon">▰</span>
@@ -401,16 +572,33 @@ function FolderRow({
 
 function FileRow({
   file,
+  selected,
+  onSelect,
+  onMove,
+  onDragStart,
   onChanged
 }: {
   file: FileItem;
+  selected: boolean;
+  onSelect: (additive: boolean) => void;
+  onMove: () => void;
+  onDragStart: (event: DragEvent<HTMLDivElement>, item: DriveObject) => void;
   onChanged: () => void;
 }) {
-  const { onContextMenu, overlays } = useObjectActions(file, { onChanged });
+  const { onContextMenu, overlays } = useObjectActions(file, { onChanged, onMove });
   const extension = file.fileExtension ? `.${file.fileExtension}` : "";
   const icon = file.mimeType.startsWith("image/") ? "▧" : file.mimeType.startsWith("video/") ? "▷" : "▤";
   return (
-    <div className="file-row" onContextMenu={onContextMenu}>
+    <div
+      className={`file-row${selected ? " is-selected" : ""}`}
+      draggable
+      onClick={(event: MouseEvent<HTMLDivElement>) => onSelect(event.ctrlKey || event.metaKey)}
+      onContextMenu={(event) => {
+        if (!selected) onSelect(false);
+        onContextMenu(event);
+      }}
+      onDragStart={(event) => onDragStart(event, file)}
+    >
       <span className="file-name-cell">
         <span className={`file-icon ${file.mimeType.startsWith("image/") ? "image-icon" : "document-icon"}`}>{icon}</span>
         <span className="file-name">{file.fileName}{extension}</span>
@@ -421,6 +609,18 @@ function FileRow({
       {overlays}
     </div>
   );
+}
+
+function objectKey(item: DriveObject): string {
+  const { type, id } = toObjectRef(item);
+  return `${type}:${id}`;
+}
+
+function isObjectReference(value: unknown): value is { type: ObjectType; id: string } {
+  if (!value || typeof value !== "object") return false;
+  const reference = value as { type?: unknown; id?: unknown };
+  return (reference.type === "FILE" || reference.type === "FOLDER")
+    && typeof reference.id === "string";
 }
 
 function Notice({
