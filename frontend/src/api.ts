@@ -438,6 +438,37 @@ export async function moveToTrash(objects: { type: ObjectType; id: string }[]): 
   });
 }
 
+export interface TrashItem {
+  trashEntryId: string;
+  objectType: ObjectType;
+  objectId: string;
+  name: string;
+  originalPath: string;
+  sizeBytes: number;
+  deletedAt: string;
+  daysUntilAutoDelete: number;
+}
+
+export interface TrashRestoreResult {
+  objectId: string;
+  objectType: ObjectType;
+  name: string;
+  restoredPath: string;
+  restoredToRoot: boolean;
+  notification: string | null;
+}
+
+export async function getTrash(): Promise<TrashItem[]> {
+  return request<TrashItem[]>("/api/trash");
+}
+
+export async function restoreFromTrash(trashEntryId: string): Promise<TrashRestoreResult> {
+  return request<TrashRestoreResult>(
+    `/api/trash/${encodeURIComponent(trashEntryId)}/restore`,
+    { method: "POST" }
+  );
+}
+
 export async function getObjectProperties(
   type: ObjectType,
   id: string
