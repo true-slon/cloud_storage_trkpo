@@ -27,13 +27,20 @@ public class ObjectMoveService {
                     object,
                     command.destinationFolderId()
             );
-            operationLogService.recordSuccess(new OperationContext(
+            var context = new OperationContext(
                     command.userId(),
                     "OBJECT_MOVE",
                     object.type().name(),
                     object.id(),
                     command.ipAddress()
-            ));
+            );
+            if (status == ObjectMoveStatus.CONFLICT) {
+                operationLogService.recordFailure(context, "Обнаружен конфликт имён; требуется решение пользователя");
+            } else if (status == ObjectMoveStatus.SKIPPED) {
+                operationLogService.recordFailure(context, "Перемещение пропущено пользователем");
+            } else {
+                operationLogService.recordSuccess(context);
+            }
             results.add(new MoveItemResult(object.type(), object.id(), status));
         }
         return new MoveObjectsResponse(results);

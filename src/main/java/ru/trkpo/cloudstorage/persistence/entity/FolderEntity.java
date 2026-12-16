@@ -97,7 +97,12 @@ public class FolderEntity {
     }
 
     public void updateLocation(FolderEntity parent, String fullPath, Instant updatedAt) {
+        updateLocation(parent, name, fullPath, updatedAt);
+    }
+
+    public void updateLocation(FolderEntity parent, String name, String fullPath, Instant updatedAt) {
         this.parent = parent;
+        this.name = name;
         this.fullPath = fullPath;
         this.updatedAt = updatedAt;
     }
