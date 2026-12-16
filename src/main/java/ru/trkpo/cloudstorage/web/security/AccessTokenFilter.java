@@ -12,9 +12,12 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import ru.trkpo.cloudstorage.application.audit.OperationContext;
 import ru.trkpo.cloudstorage.application.audit.OperationLogService;
 import ru.trkpo.cloudstorage.application.auth.AuthError;
+import ru.trkpo.cloudstorage.application.auth.AuthException;
+import ru.trkpo.cloudstorage.application.auth.AuthService;
 import ru.trkpo.cloudstorage.application.auth.AuthenticatedUser;
 import ru.trkpo.cloudstorage.application.auth.JwtTokenService;
 import ru.trkpo.cloudstorage.application.port.CachePort;
+import ru.trkpo.cloudstorage.application.port.CachePortException;
 import ru.trkpo.cloudstorage.web.api.ApiProblem;
 
 import java.io.IOException;
@@ -27,17 +30,20 @@ public class AccessTokenFilter extends OncePerRequestFilter {
 
     private final JwtTokenService tokenService;
     private final CachePort cachePort;
+    private final AuthService authService;
     private final ObjectMapper objectMapper;
     private final OperationLogService operationLogService;
 
     public AccessTokenFilter(
             JwtTokenService tokenService,
             CachePort cachePort,
+            AuthService authService,
             ObjectMapper objectMapper,
             OperationLogService operationLogService
     ) {
         this.tokenService = tokenService;
         this.cachePort = cachePort;
+        this.authService = authService;
         this.objectMapper = objectMapper;
         this.operationLogService = operationLogService;
     }
@@ -66,12 +72,16 @@ public class AccessTokenFilter extends OncePerRequestFilter {
 
         try {
             AuthenticatedUser user = tokenService.parseAccessToken(authorization.substring(7));
-            if (cachePort.get(JwtTokenService.revokedSessionKey(user.sessionId())).isPresent()) {
-                unauthorized(request, response);
-                return;
+            try {
+                if (cachePort.get(JwtTokenService.revokedSessionKey(user.sessionId())).isPresent()) {
+                    unauthorized(request, response);
+                    return;
+                }
+            } catch (CachePortException exception) {
+                authService.validateAccessSession(user.userId(), user.sessionId());
             }
             request.setAttribute(AUTHENTICATED_USER_ID, user.userId());
-        } catch (JwtException | IllegalArgumentException exception) {
+        } catch (JwtException | IllegalArgumentException | AuthException exception) {
             unauthorized(request, response);
             return;
         }

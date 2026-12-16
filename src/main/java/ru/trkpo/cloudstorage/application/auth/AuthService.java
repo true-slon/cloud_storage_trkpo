@@ -112,6 +112,20 @@ public class AuthService {
         return tokenResponse(user.getId(), session.getId(), refreshToken);
     }
 
+    @Transactional(readOnly = true)
+    public void validateAccessSession(UUID userId, UUID sessionId) {
+        var session = userSessionRepository.findById(sessionId)
+                .filter(candidate -> candidate.getRevokedAt() == null)
+                .filter(candidate -> candidate.getUser().getId().equals(userId))
+                .orElseThrow(() -> new AuthException(AuthError.UNAUTHORIZED));
+
+        var now = clock.now();
+        if (!now.isBefore(session.getExpiresAt())
+                || !now.isBefore(session.getLastActivityAt().plus(SESSION_IDLE_TIMEOUT))) {
+            throw new AuthException(AuthError.UNAUTHORIZED);
+        }
+    }
+
     @Transactional
     public void logout(String refreshToken, String authenticatedUserId, String ipAddress) {
         if (refreshToken == null || refreshToken.isBlank()) {
