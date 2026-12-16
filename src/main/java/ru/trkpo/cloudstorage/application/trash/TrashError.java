@@ -5,6 +5,11 @@ import org.springframework.http.HttpStatus;
 public enum TrashError {
     EMPTY_SELECTION("EMPTY_SELECTION", HttpStatus.BAD_REQUEST, "Не выбраны объекты для удаления"),
     INVALID_REQUEST("INVALID_REQUEST", HttpStatus.BAD_REQUEST, "Некорректный запрос"),
+    OBJECT_NOT_FOUND(
+            "OBJECT_NOT_FOUND",
+            HttpStatus.NOT_FOUND,
+            "Объект не найден. Возможно, он был удалён"
+    ),
     FILE_NOT_FOUND("FILE_NOT_FOUND", HttpStatus.NOT_FOUND, "Файл не найден"),
     FOLDER_NOT_FOUND("FOLDER_NOT_FOUND", HttpStatus.NOT_FOUND, "Папка не найдена"),
     TRASH_ENTRY_NOT_FOUND("TRASH_ENTRY_NOT_FOUND", HttpStatus.NOT_FOUND, "Объект в корзине не найден"),

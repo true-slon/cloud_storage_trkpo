@@ -84,6 +84,10 @@ public class TrashService {
             ));
         }
         foldersToDelete = distinct(foldersToDelete);
+        Set<UUID> rootFolderIds = folderIds(rootFolders);
+        if (!foldersToDelete.containsAll(rootFolderIds)) {
+            throw new TrashException(TrashError.OBJECT_NOT_FOUND);
+        }
 
         List<FileEntity> filesInDeletedFolders = foldersToDelete.isEmpty()
                 ? List.of()
@@ -121,10 +125,16 @@ public class TrashService {
                 )));
 
         if (!filesToDelete.isEmpty()) {
-            fileRepository.markDeleted(command.userId(), fileIds(filesToDelete));
+            int updatedFiles = fileRepository.markDeleted(command.userId(), fileIds(filesToDelete));
+            if (updatedFiles != filesToDelete.size()) {
+                throw new TrashException(TrashError.OBJECT_NOT_FOUND);
+            }
         }
         if (!foldersToDelete.isEmpty()) {
-            folderRepository.markDeleted(command.userId(), foldersToDelete);
+            int updatedFolders = folderRepository.markDeleted(command.userId(), foldersToDelete);
+            if (updatedFolders != foldersToDelete.size()) {
+                throw new TrashException(TrashError.OBJECT_NOT_FOUND);
+            }
         }
         trashEntryRepository.saveAll(entries);
         evictListings(command.userId(), rootFolders, foldersToDelete, filesToDelete);
@@ -151,7 +161,7 @@ public class TrashService {
                 throw new TrashException(TrashError.ACCESS_DENIED);
             }
             if (file.isDeleted()) {
-                throw new TrashException(TrashError.FILE_NOT_FOUND);
+                throw new TrashException(TrashError.OBJECT_NOT_FOUND);
             }
         }
         return files;
@@ -170,7 +180,7 @@ public class TrashService {
                 throw new TrashException(TrashError.ACCESS_DENIED);
             }
             if (folder.isDeleted()) {
-                throw new TrashException(TrashError.FOLDER_NOT_FOUND);
+                throw new TrashException(TrashError.OBJECT_NOT_FOUND);
             }
         }
         return folders;
