@@ -1,9 +1,8 @@
 import { ApiError } from "./api";
+import { NAME_ERROR_MESSAGES } from "./utils/nameValidator";
 
 const MESSAGES: Record<string, string> = {
-  NAME_EMPTY: "Название не может быть пустым",
-  NAME_TOO_LONG: "Название не должно превышать 255 символов",
-  NAME_INVALID_CHARACTER: "Недопустимый символ в названии",
+  ...NAME_ERROR_MESSAGES,
   NAME_CONFLICT: "Объект с таким названием уже существует",
   OBJECT_NOT_FOUND: "Объект не найден. Возможно, он был удалён",
   ACCESS_DENIED: "Нет доступа к объекту"

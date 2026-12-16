@@ -67,6 +67,22 @@ export interface ObjectProperties {
   fullPath: string;
 }
 
+export interface CheckNameResponse {
+  normalizedName: string;
+  valid: boolean;
+  error: string | null;
+  exists: boolean;
+  existingObject: {
+    type: ObjectType;
+    id: string;
+    name: string;
+  } | null;
+}
+
+export interface GeneratedCopyName {
+  name: string;
+}
+
 interface ApiProblem {
   detail?: string;
   code?: string;
@@ -218,6 +234,41 @@ export async function renameObject(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name })
   });
+}
+
+export async function checkObjectName({
+  parentFolderId,
+  name,
+  type,
+  excludeType,
+  excludeId
+}: {
+  parentFolderId?: string | null;
+  name: string;
+  type?: ObjectType;
+  excludeType?: ObjectType;
+  excludeId?: string;
+}): Promise<CheckNameResponse> {
+  const params = new URLSearchParams({ name });
+  if (parentFolderId) params.set("parentFolderId", parentFolderId);
+  if (type) params.set("type", type);
+  if (excludeType) params.set("excludeType", excludeType);
+  if (excludeId) params.set("excludeId", excludeId);
+  return request<CheckNameResponse>(`/api/objects/check-name?${params}`);
+}
+
+export async function generateCopyName({
+  folderId,
+  name,
+  type
+}: {
+  folderId?: string | null;
+  name: string;
+  type: ObjectType;
+}): Promise<GeneratedCopyName> {
+  const params = new URLSearchParams({ name, type });
+  if (folderId) params.set("folderId", folderId);
+  return request<GeneratedCopyName>(`/api/objects/generate-copy-name?${params}`);
 }
 
 export async function getObjectProperties(

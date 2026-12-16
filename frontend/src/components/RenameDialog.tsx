@@ -3,6 +3,12 @@ import { renameObject } from "../api";
 import type { ObjectRef } from "../utils/objectModel";
 import { problemMessage } from "../problem";
 import Modal from "./Modal";
+import {
+  nameErrorMessage,
+  stripName,
+  validateName,
+  withInheritedExtension
+} from "../utils/nameValidator";
 
 interface RenameDialogProps {
   object: ObjectRef;
@@ -17,8 +23,19 @@ export default function RenameDialog({
 }: RenameDialogProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState(object.name);
-  const [error, setError] = useState("");
+  const [serverError, setServerError] = useState("");
   const [busy, setBusy] = useState(false);
+  const isFile = object.type === "FILE";
+  const name = stripName(value);
+  const unchanged = name === object.name;
+  const finalName = isFile
+    ? withInheritedExtension(name, object.extension)
+    : name;
+  const validationCode = unchanged
+    ? null
+    : validateName(finalName, { isFile });
+  const clientError = validationCode ? nameErrorMessage(validationCode) : null;
+  const error = clientError || serverError;
 
   useEffect(() => {
     const input = inputRef.current;
@@ -35,19 +52,22 @@ export default function RenameDialog({
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    const name = value.trim();
-    if (name === object.name) {
+    if (unchanged) {
       onClose();
       return;
     }
+    if (validationCode) {
+      inputRef.current?.focus();
+      return;
+    }
     setBusy(true);
-    setError("");
+    setServerError("");
     try {
       await renameObject(object.type, object.id, name);
       onRenamed();
       onClose();
     } catch (reason) {
-      setError(problemMessage(reason));
+      setServerError(problemMessage(reason));
     } finally {
       setBusy(false);
     }
@@ -69,15 +89,20 @@ export default function RenameDialog({
           autoComplete="off"
           spellCheck={false}
           aria-invalid={error ? "true" : "false"}
+          aria-describedby={error ? "rename-error" : undefined}
           onChange={(event) => {
             setValue(event.target.value);
-            if (error) setError("");
+            if (serverError) setServerError("");
           }}
         />
-        {error && <p className="field-error" role="alert">{error}</p>}
+        {error && <p className="field-error" id="rename-error" role="alert">{error}</p>}
         <div className="modal-footer">
           <button type="button" className="btn" onClick={onClose}>Отмена</button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={busy || Boolean(clientError)}
+          >
             {busy ? "Переименование…" : "Переименовать"}
           </button>
         </div>
