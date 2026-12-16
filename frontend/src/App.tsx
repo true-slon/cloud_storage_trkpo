@@ -95,11 +95,11 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void }) {
       await login(email.trim(), password);
       onAuthenticated();
     } catch (reason) {
-      setError(
-        isRegister && reason instanceof ApiError && reason.code === "USER_ALREADY_EXISTS"
-          ? AUTH_MESSAGES.USER_ALREADY_EXISTS
-          : messageFor(reason)
-      );
+      if (isRegister && reason instanceof ApiError && reason.code === "USER_ALREADY_EXISTS") {
+        setError(AUTH_MESSAGES.USER_ALREADY_EXISTS);
+      } else {
+        setError(isRegister ? messageFor(reason) : loginMessageFor(reason));
+      }
     } finally {
       setBusy(false);
     }
@@ -439,6 +439,16 @@ function messageFor(reason: unknown): string {
   }
   if (reason instanceof Error) return reason.message;
   return "Не удалось выполнить операцию. Попробуйте ещё раз.";
+}
+
+function loginMessageFor(reason: unknown): string {
+  if (
+    reason instanceof ApiError
+    && (reason.code === "INVALID_CREDENTIALS" || reason.status === 401)
+  ) {
+    return AUTH_MESSAGES.INVALID_CREDENTIALS;
+  }
+  return messageFor(reason);
 }
 
 function formatBytes(bytes: number): string {

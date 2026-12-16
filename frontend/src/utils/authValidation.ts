@@ -3,7 +3,8 @@ export const MIN_PASSWORD_LENGTH = 8;
 export const AUTH_MESSAGES = {
   EMAIL_INVALID: "Некорректный email",
   PASSWORD_TOO_SHORT: "Пароль должен содержать не менее 8 символов",
-  USER_ALREADY_EXISTS: "Пользователь с таким email уже существует"
+  USER_ALREADY_EXISTS: "Пользователь с таким email уже существует",
+  INVALID_CREDENTIALS: "Неверный email или пароль"
 } as const;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
