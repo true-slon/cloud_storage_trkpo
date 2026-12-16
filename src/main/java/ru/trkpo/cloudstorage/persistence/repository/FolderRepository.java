@@ -35,6 +35,20 @@ public interface FolderRepository extends JpaRepository<FolderEntity, UUID> {
 
     Optional<FolderEntity> findByIdAndOwner_Id(UUID id, UUID ownerId);
 
+    @Query("""
+            SELECT f.id, f.parent.id
+            FROM FolderEntity f
+            WHERE f.owner.id = :ownerId
+              AND (f.fullPath = :path
+                   OR SUBSTRING(f.fullPath, 1, :length) = :prefix)
+            """)
+    List<Object[]> findSubtreeNodes(
+            @Param("ownerId") UUID ownerId,
+            @Param("path") String path,
+            @Param("prefix") String prefix,
+            @Param("length") int length
+    );
+
     List<FolderEntity> findByOwner_IdAndFullPathStartingWith(UUID ownerId, String prefix);
 
     @Modifying(flushAutomatically = true)

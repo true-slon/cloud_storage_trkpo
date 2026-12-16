@@ -80,4 +80,21 @@ public interface FileRepository extends JpaRepository<FileEntity, UUID> {
               )
             """)
     boolean existsAtRootWithName(@Param("ownerId") UUID ownerId, @Param("name") String name);
+
+    @Query("""
+            SELECT l.folder.id, SUM(f.sizeBytes)
+            FROM FileFolderLinkEntity l
+            JOIN l.file f
+            WHERE f.owner.id = :ownerId
+              AND f.deleted = false
+              AND (l.folder.fullPath = :path
+                   OR SUBSTRING(l.folder.fullPath, 1, :length) = :prefix)
+            GROUP BY l.folder.id
+            """)
+    List<Object[]> sumSizeByFolderInSubtree(
+            @Param("ownerId") UUID ownerId,
+            @Param("path") String path,
+            @Param("prefix") String prefix,
+            @Param("length") int length
+    );
 }
