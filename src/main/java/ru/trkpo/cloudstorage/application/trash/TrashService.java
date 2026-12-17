@@ -60,6 +60,7 @@ public class TrashService {
 
     @Transactional
     public MoveToTrashResult moveToTrash(MoveToTrashCommand command) {
+        userRepository.lockOwner(command.userId());
         List<UUID> requestedFileIds = distinct(command.fileIds());
         List<UUID> requestedFolderIds = distinct(command.folderIds());
         if (requestedFileIds.isEmpty() && requestedFolderIds.isEmpty()) {

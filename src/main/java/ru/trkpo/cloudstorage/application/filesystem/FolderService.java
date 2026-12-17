@@ -83,6 +83,7 @@ public class FolderService {
 
     @Transactional
     public FolderItemResponse create(CreateFolderCommand command) {
+        userRepository.lockOwner(command.userId());
         var context = new OperationContext(command.userId(), "FOLDER_CREATE", "FOLDER", null, command.ipAddress());
         try {
             String name = validateName(command.folderName());

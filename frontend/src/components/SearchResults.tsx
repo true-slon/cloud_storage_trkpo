@@ -1,3 +1,4 @@
+import { formatDateTime, formatSize } from "../utils/format";
 import type { SearchState } from "../hooks/useSearch";
 import type { SearchResult } from "../api";
 
@@ -45,7 +46,7 @@ export default function SearchResults({ query, state, errorText }: SearchResults
             </span>
             <span className="file-type">{result.type === "FOLDER" ? "Папка" : result.mimeType ?? "Файл"}</span>
             <span className="file-size">{result.fileSizeBytes === null ? "—" : formatSize(result.fileSizeBytes)}</span>
-            <span className="file-date">{formatDate(result.updatedAt)}</span>
+            <span className="file-date">{formatDateTime(result.updatedAt)}</span>
           </div>
         ))}
       </div>
@@ -71,28 +72,4 @@ function highlight(name: string, needle: string) {
       {name.slice(end)}
     </>
   );
-}
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} Б`;
-  const units = ["КБ", "МБ", "ГБ", "ТБ"];
-  let value = bytes;
-  let unit = -1;
-  do {
-    value /= 1024;
-    unit += 1;
-  } while (value >= 1024 && unit < units.length - 1);
-  return `${value.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ${units[unit]}`;
-}
-
-function formatDate(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat("ru-RU", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit"
-  }).format(date).replace(", ", " ");
 }

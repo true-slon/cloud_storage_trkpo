@@ -1,5 +1,6 @@
 package ru.trkpo.cloudstorage.application.trash;
 
+import ru.trkpo.cloudstorage.persistence.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.trkpo.cloudstorage.application.audit.OperationContext;
@@ -39,7 +40,10 @@ public class TrashRecoveryService {
     private final CacheInvalidator cacheInvalidator;
     private final OperationLogService operationLogService;
 
+    private final UserRepository userRepository;
+
     public TrashRecoveryService(
+            UserRepository userRepository,
             TrashEntryRepository trashEntryRepository,
             FileRepository fileRepository,
             FolderRepository folderRepository,
@@ -48,6 +52,7 @@ public class TrashRecoveryService {
             CacheInvalidator cacheInvalidator,
             OperationLogService operationLogService
     ) {
+        this.userRepository = userRepository;
         this.trashEntryRepository = trashEntryRepository;
         this.fileRepository = fileRepository;
         this.folderRepository = folderRepository;
@@ -76,6 +81,7 @@ public class TrashRecoveryService {
 
     @Transactional
     public TrashRestoreResponse restore(UUID userId, UUID trashEntryId, String ipAddress) {
+        userRepository.lockOwner(userId);
         TrashEntryEntity entry = trashEntryRepository.lockByIdAndOwnerId(trashEntryId, userId)
                 .orElseThrow(() -> new TrashException(TrashError.TRASH_ENTRY_NOT_FOUND));
         var now = clock.now();

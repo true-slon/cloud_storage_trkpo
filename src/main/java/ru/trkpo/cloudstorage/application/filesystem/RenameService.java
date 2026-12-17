@@ -1,5 +1,6 @@
 package ru.trkpo.cloudstorage.application.filesystem;
 
+import ru.trkpo.cloudstorage.persistence.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.trkpo.cloudstorage.application.audit.OperationContext;
@@ -32,7 +33,10 @@ public class RenameService {
     private final ClockPort clock;
     private final OperationLogService operationLogService;
 
+    private final UserRepository userRepository;
+
     public RenameService(
+            UserRepository userRepository,
             FileRepository fileRepository,
             FileFolderLinkRepository fileFolderLinkRepository,
             FolderRepository folderRepository,
@@ -42,6 +46,7 @@ public class RenameService {
             ClockPort clock,
             OperationLogService operationLogService
     ) {
+        this.userRepository = userRepository;
         this.fileRepository = fileRepository;
         this.fileFolderLinkRepository = fileFolderLinkRepository;
         this.folderRepository = folderRepository;
@@ -59,6 +64,7 @@ public class RenameService {
             String rawName,
             String ipAddress
     ) {
+        userRepository.lockOwner(userId);
         OperationContext context = new OperationContext(
                 userId,
                 "FILE_RENAME",
@@ -119,6 +125,7 @@ public class RenameService {
             String rawName,
             String ipAddress
     ) {
+        userRepository.lockOwner(userId);
         OperationContext context = new OperationContext(
                 userId,
                 "FOLDER_RENAME",

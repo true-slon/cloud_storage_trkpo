@@ -27,6 +27,7 @@ import {
 import SearchBar from "./components/SearchBar";
 import SearchResults from "./components/SearchResults";
 import useSearch from "./hooks/useSearch";
+import { formatDateTime, formatSize } from "./utils/format";
 import useObjectActions from "./hooks/useObjectActions";
 import FolderPickerDialog from "./components/FolderPickerDialog";
 import MoveConflictDialog from "./components/MoveConflictDialog";
@@ -887,7 +888,7 @@ function FolderRow({
       </span>
       <span className="file-type">Папка</span>
       <span className="file-size">—</span>
-      <span className="file-date">{formatDate(folder.updatedAt)}</span>
+      <span className="file-date">{formatDateTime(folder.updatedAt)}</span>
       {overlays}
     </div>
   );
@@ -931,8 +932,8 @@ function FileRow({
         <span className="file-name">{file.fileName}{extension}</span>
       </span>
       <span className="file-type">{file.mimeType}</span>
-      <span className="file-size">{formatBytes(file.fileSizeBytes)}</span>
-      <span className="file-date">{formatDate(file.updatedAt)}</span>
+      <span className="file-size">{formatSize(file.fileSizeBytes)}</span>
+      <span className="file-date">{formatDateTime(file.updatedAt)}</span>
       {overlays}
     </div>
   );
@@ -1030,16 +1031,6 @@ function formatQuota(bytes: number): string {
   if (!bytes) return "—";
   const gib = bytes / (1024 ** 3);
   return `${gib.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ГБ`;
-}
-
-function formatDate(value: string): string {
-  return new Intl.DateTimeFormat("ru-RU", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit"
-  }).format(new Date(value)).replace(", ", " ");
 }
 
 export default App;

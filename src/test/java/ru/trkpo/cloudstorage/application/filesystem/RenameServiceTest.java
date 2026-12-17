@@ -40,6 +40,7 @@ class RenameServiceTest {
     private final OperationLogService operationLogService = mock(OperationLogService.class);
 
     private final RenameService renameService = new RenameService(
+            org.mockito.Mockito.mock(ru.trkpo.cloudstorage.persistence.repository.UserRepository.class),
             fileRepository,
             linkRepository,
             folderRepository,

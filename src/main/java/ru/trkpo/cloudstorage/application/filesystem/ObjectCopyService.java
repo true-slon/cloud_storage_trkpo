@@ -1,5 +1,7 @@
 package ru.trkpo.cloudstorage.application.filesystem;
 
+import ru.trkpo.cloudstorage.application.preview.FileUploadedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -55,6 +57,7 @@ public class ObjectCopyService {
     private final IdGeneratorPort idGenerator;
     private final ClockPort clock;
     private final OperationLogService operationLogService;
+    private final ApplicationEventPublisher eventPublisher;
     private final CopyNameGenerator copyNameGenerator;
 
     public ObjectCopyService(
@@ -69,6 +72,7 @@ public class ObjectCopyService {
             IdGeneratorPort idGenerator,
             ClockPort clock,
             OperationLogService operationLogService,
+            ApplicationEventPublisher eventPublisher,
             CopyNameGenerator copyNameGenerator
     ) {
         this.fileRepository = fileRepository;
@@ -82,11 +86,13 @@ public class ObjectCopyService {
         this.idGenerator = idGenerator;
         this.clock = clock;
         this.operationLogService = operationLogService;
+        this.eventPublisher = eventPublisher;
         this.copyNameGenerator = copyNameGenerator;
     }
 
     @Transactional
     public CopyObjectsResponse copy(CopyObjectsCommand command) {
+        userRepository.lockOwner(command.userId());
         FolderEntity destination = command.targetFolderId() == null
                 ? null
                 : requireOwnedFolder(
@@ -305,6 +311,7 @@ public class ObjectCopyService {
                     now
             ));
         }
+        eventPublisher.publishEvent(new FileUploadedEvent(fileId));
         return fileId;
     }
 

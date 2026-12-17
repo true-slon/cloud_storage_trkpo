@@ -1,5 +1,6 @@
 package ru.trkpo.cloudstorage.application.filesystem;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.transaction.TransactionDefinition;
@@ -52,6 +53,7 @@ abstract class ObjectCopyTestSupport {
     protected final ClockPort clock = mock(ClockPort.class);
     protected final OperationLogService operationLogService = mock(OperationLogService.class);
     protected final TrackingStorage storage = new TrackingStorage();
+    protected final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
     protected final ObjectCopyService service = new ObjectCopyService(
             fileRepository,
             linkRepository,
@@ -64,6 +66,7 @@ abstract class ObjectCopyTestSupport {
             idGenerator,
             clock,
             operationLogService,
+            eventPublisher,
             new CopyNameGenerator()
     );
 

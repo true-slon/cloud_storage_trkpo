@@ -26,7 +26,11 @@ class ObjectMoveServiceTest {
 
     private final ObjectMoveItemService itemService = mock(ObjectMoveItemService.class);
     private final OperationLogService operationLogService = mock(OperationLogService.class);
-    private final ObjectMoveService service = new ObjectMoveService(itemService, operationLogService);
+    private final ObjectMoveService service = new ObjectMoveService(
+            org.mockito.Mockito.mock(ru.trkpo.cloudstorage.persistence.repository.UserRepository.class),
+            itemService,
+            operationLogService
+    );
     private final UUID userId = UUID.randomUUID();
     private final UUID destinationId = UUID.randomUUID();
     private static final String IP_ADDRESS = "127.0.0.1";

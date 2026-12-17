@@ -1,5 +1,6 @@
 package ru.trkpo.cloudstorage.application.trash;
 
+import ru.trkpo.cloudstorage.persistence.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,7 +38,10 @@ public class TrashHardDeleteService {
     private final CacheInvalidator cacheInvalidator;
     private final OperationLogService operationLogService;
 
+    private final UserRepository userRepository;
+
     public TrashHardDeleteService(
+            UserRepository userRepository,
             TrashEntryRepository trashEntryRepository,
             FileRepository fileRepository,
             FolderRepository folderRepository,
@@ -47,6 +51,7 @@ public class TrashHardDeleteService {
             CacheInvalidator cacheInvalidator,
             OperationLogService operationLogService
     ) {
+        this.userRepository = userRepository;
         this.trashEntryRepository = trashEntryRepository;
         this.fileRepository = fileRepository;
         this.folderRepository = folderRepository;
@@ -59,6 +64,7 @@ public class TrashHardDeleteService {
 
     @Transactional
     public PermanentDeleteResult deleteOne(UUID userId, UUID trashEntryId, String ipAddress) {
+        userRepository.lockOwner(userId);
         TrashEntryEntity entry = trashEntryRepository.lockByIdAndOwnerId(trashEntryId, userId)
                 .orElseThrow(() -> new TrashException(TrashError.TRASH_ENTRY_NOT_FOUND));
         return deleteEntries(userId, List.of(entry), ipAddress);
@@ -66,6 +72,7 @@ public class TrashHardDeleteService {
 
     @Transactional
     public PermanentDeleteResult emptyTrash(UUID userId, String ipAddress) {
+        userRepository.lockOwner(userId);
         return deleteEntries(
                 userId,
                 trashEntryRepository.lockAllByOwnerId(userId),
@@ -75,6 +82,7 @@ public class TrashHardDeleteService {
 
     @Transactional
     public PermanentDeleteResult deleteExpiredEntries(UUID userId, Collection<UUID> trashEntryIds) {
+        userRepository.lockOwner(userId);
         if (trashEntryIds.isEmpty()) {
             return new PermanentDeleteResult(0, 0, 0);
         }

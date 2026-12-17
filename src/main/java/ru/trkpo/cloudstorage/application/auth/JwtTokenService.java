@@ -82,12 +82,4 @@ public class JwtTokenService {
     public long accessTokenExpiresInSeconds() {
         return ACCESS_TOKEN_LIFETIME.toSeconds();
     }
-
-    public Duration accessTokenLifetime() {
-        return ACCESS_TOKEN_LIFETIME;
-    }
-
-    public static String revokedSessionKey(UUID sessionId) {
-        return "auth:revoked-session:" + sessionId;
-    }
 }
