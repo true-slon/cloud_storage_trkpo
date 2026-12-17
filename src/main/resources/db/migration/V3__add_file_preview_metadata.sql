@@ -1,0 +1,3 @@
+ALTER TABLE files
+    ADD COLUMN preview_status VARCHAR(16) NOT NULL DEFAULT 'UNSUPPORTED',
+    ADD COLUMN preview_storage_key VARCHAR(1024);

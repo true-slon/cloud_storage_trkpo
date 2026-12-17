@@ -2,6 +2,8 @@ package ru.trkpo.cloudstorage.persistence.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
@@ -39,6 +41,13 @@ public class FileEntity {
 
     @Column(name = "is_deleted", nullable = false)
     private boolean deleted;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "preview_status", nullable = false, length = 16)
+    private FilePreviewStatus previewStatus = FilePreviewStatus.PENDING;
+
+    @Column(name = "preview_storage_key", length = 1024)
+    private String previewStorageKey;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
@@ -105,11 +114,25 @@ public class FileEntity {
         return deleted;
     }
 
+    public FilePreviewStatus getPreviewStatus() {
+        return previewStatus;
+    }
+
+    public String getPreviewStorageKey() {
+        return previewStorageKey;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public void restore(String newName, Instant now) {
+        name = newName;
+        deleted = false;
+        updatedAt = now;
     }
 }
