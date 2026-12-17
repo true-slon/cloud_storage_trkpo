@@ -35,6 +35,9 @@ public class FolderEntity {
     @Column(name = "total_size_bytes", nullable = false)
     private long totalSizeBytes;
 
+    @Column(name = "is_deleted", nullable = false)
+    private boolean deleted;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -86,6 +89,10 @@ public class FolderEntity {
 
     public long getTotalSizeBytes() {
         return totalSizeBytes;
+    }
+
+    public boolean isDeleted() {
+        return deleted;
     }
 
     public Instant getCreatedAt() {

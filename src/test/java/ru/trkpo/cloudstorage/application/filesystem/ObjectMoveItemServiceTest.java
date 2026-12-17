@@ -76,7 +76,7 @@ class ObjectMoveItemServiceTest {
         FileFolderLinkEntity firstLink = link(fileId, firstSource.getId(), file, firstSource);
         FileFolderLinkEntity secondLink = link(fileId, secondSource.getId(), file, secondSource);
         when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
-        when(linkRepository.findAllByFile_Id(fileId)).thenReturn(List.of(firstLink, secondLink));
+        when(linkRepository.findByFile_Id(fileId)).thenReturn(List.of(firstLink, secondLink));
         Instant linkedAt = Instant.parse("2026-01-02T03:04:05Z");
         when(clock.now()).thenReturn(linkedAt);
 
@@ -112,7 +112,7 @@ class ObjectMoveItemServiceTest {
         when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
         when(file.isDeleted()).thenReturn(false);
         when(file.getName()).thenReturn("report.pdf");
-        when(linkRepository.findAllByFile_Id(fileId)).thenReturn(List.of(sourceLink, destinationLink));
+        when(linkRepository.findByFile_Id(fileId)).thenReturn(List.of(sourceLink, destinationLink));
 
         ObjectMoveStatus status = service.move(
                 userId,
@@ -133,7 +133,7 @@ class ObjectMoveItemServiceTest {
         when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
         when(file.isDeleted()).thenReturn(false);
         when(file.getName()).thenReturn("report.pdf");
-        when(linkRepository.findAllByFile_Id(fileId)).thenReturn(List.of(destinationLink));
+        when(linkRepository.findByFile_Id(fileId)).thenReturn(List.of(destinationLink));
 
         ObjectMoveStatus status = service.move(
                 userId,
@@ -159,7 +159,7 @@ class ObjectMoveItemServiceTest {
         );
         FileFolderLinkEntity sourceLink = link(fileId, source.getId(), movingFile, source);
         when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(movingFile));
-        when(linkRepository.findAllByFile_Id(fileId)).thenReturn(List.of(sourceLink));
+        when(linkRepository.findByFile_Id(fileId)).thenReturn(List.of(sourceLink));
         when(folderRepository.existsSiblingNamed(userId, destinationId, "report.pdf")).thenReturn(false);
         when(fileRepository.existsInFolderWithNameExcludingFile(
                 userId, destinationId, "report.pdf", fileId
@@ -187,7 +187,7 @@ class ObjectMoveItemServiceTest {
         FileFolderLinkEntity sourceLink = link(fileId, source.getId(), file, source);
         when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
         when(file.isDeleted()).thenReturn(false);
-        when(linkRepository.findAllByFile_Id(fileId)).thenReturn(List.of(sourceLink));
+        when(linkRepository.findByFile_Id(fileId)).thenReturn(List.of(sourceLink));
 
         ObjectMoveStatus status = service.move(
                 userId,
@@ -210,7 +210,7 @@ class ObjectMoveItemServiceTest {
         FileFolderLinkEntity sourceLink = link(fileId, source.getId(), file, source);
         when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
         when(file.isDeleted()).thenReturn(false);
-        when(linkRepository.findAllByFile_Id(fileId)).thenReturn(List.of(sourceLink));
+        when(linkRepository.findByFile_Id(fileId)).thenReturn(List.of(sourceLink));
 
         ObjectMoveStatus status = service.move(
                 userId,
@@ -238,7 +238,7 @@ class ObjectMoveItemServiceTest {
         FileFolderLinkEntity sourceLink = link(fileId, source.getId(), file, source);
         Instant renamedAt = Instant.parse("2026-02-03T04:05:06Z");
         when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
-        when(linkRepository.findAllByFile_Id(fileId)).thenReturn(List.of(sourceLink));
+        when(linkRepository.findByFile_Id(fileId)).thenReturn(List.of(sourceLink));
         when(clock.now()).thenReturn(renamedAt);
 
         ObjectMoveStatus status = service.move(
@@ -263,7 +263,7 @@ class ObjectMoveItemServiceTest {
         FileFolderLinkEntity sourceLink = link(fileId, source.getId(), file, source);
         when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
         when(file.isDeleted()).thenReturn(false);
-        when(linkRepository.findAllByFile_Id(fileId)).thenReturn(List.of(sourceLink));
+        when(linkRepository.findByFile_Id(fileId)).thenReturn(List.of(sourceLink));
 
         ObjectMoveException exception = assertThrows(ObjectMoveException.class, () -> service.move(
                 userId,
@@ -283,7 +283,7 @@ class ObjectMoveItemServiceTest {
         when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
         when(file.isDeleted()).thenReturn(false);
         when(file.getName()).thenReturn("report.pdf");
-        when(linkRepository.findAllByFile_Id(fileId)).thenReturn(List.of());
+        when(linkRepository.findByFile_Id(fileId)).thenReturn(List.of());
 
         ObjectMoveStatus status = service.move(
                 userId,

@@ -1,0 +1,33 @@
+package ru.trkpo.cloudstorage.application.trash;
+
+import org.springframework.http.HttpStatus;
+
+public enum TrashError {
+    EMPTY_SELECTION("EMPTY_SELECTION", HttpStatus.BAD_REQUEST, "Не выбраны объекты для удаления"),
+    INVALID_REQUEST("INVALID_REQUEST", HttpStatus.BAD_REQUEST, "Некорректный запрос"),
+    FILE_NOT_FOUND("FILE_NOT_FOUND", HttpStatus.NOT_FOUND, "Файл не найден"),
+    FOLDER_NOT_FOUND("FOLDER_NOT_FOUND", HttpStatus.NOT_FOUND, "Папка не найдена"),
+    ACCESS_DENIED("ACCESS_DENIED", HttpStatus.FORBIDDEN, "Нет доступа к объекту");
+
+    private final String code;
+    private final HttpStatus status;
+    private final String detail;
+
+    TrashError(String code, HttpStatus status, String detail) {
+        this.code = code;
+        this.status = status;
+        this.detail = detail;
+    }
+
+    public String code() {
+        return code;
+    }
+
+    public HttpStatus status() {
+        return status;
+    }
+
+    public String detail() {
+        return detail;
+    }
+}

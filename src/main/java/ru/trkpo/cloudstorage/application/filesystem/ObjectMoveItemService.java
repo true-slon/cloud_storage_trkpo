@@ -63,7 +63,7 @@ public class ObjectMoveItemService {
             throw new ObjectMoveException(ObjectMoveError.OBJECT_NOT_FOUND);
         }
 
-        var links = fileFolderLinkRepository.findAllByFile_Id(fileId);
+        var links = fileFolderLinkRepository.findByFile_Id(fileId);
         if (links.stream().anyMatch(link -> !link.getFolder().getOwner().getId().equals(userId))) {
             throw new ObjectMoveException(ObjectMoveError.ACCESS_DENIED);
         }
