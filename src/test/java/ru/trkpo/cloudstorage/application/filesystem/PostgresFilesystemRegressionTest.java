@@ -5,12 +5,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -27,9 +30,14 @@ import ru.trkpo.cloudstorage.application.trash.TrashRecoveryService;
 import ru.trkpo.cloudstorage.application.trash.TrashService;
 import ru.trkpo.cloudstorage.infrastructure.testing.InMemoryCacheAdapter;
 import ru.trkpo.cloudstorage.infrastructure.testing.InMemoryStorageAdapter;
+import ru.trkpo.cloudstorage.persistence.entity.FilePreviewStatus;
+import ru.trkpo.cloudstorage.persistence.repository.FileRepository;
 import ru.trkpo.cloudstorage.persistence.repository.UserRepository;
+import ru.trkpo.cloudstorage.web.security.AccessTokenFilter;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
@@ -37,12 +45,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.InstanceOfAssertFactories.type;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {
         "spring.datasource.url=${TEST_POSTGRES_URL}",
         "spring.datasource.hikari.connection-init-sql=SET lock_timeout = '2s'"
 })
 @EnabledIfEnvironmentVariable(named = "TEST_POSTGRES_URL", matches = "jdbc:postgresql:.+")
+@AutoConfigureMockMvc(addFilters = false)
 @Timeout(10)
 class PostgresFilesystemRegressionTest {
 
@@ -54,6 +66,9 @@ class PostgresFilesystemRegressionTest {
     @Autowired private RegistrationService registration;
     @Autowired private FolderService folders;
     @Autowired private FileUploadService uploads;
+    @Autowired private FileRepository files;
+    @Autowired private MockMvc mvc;
+    @Autowired private StoragePort storage;
     @Autowired private RenameService renames;
     @Autowired private ObjectMoveService moves;
     @Autowired private TrashService trash;
@@ -160,6 +175,76 @@ class PostgresFilesystemRegressionTest {
         assertThat(jdbc.queryForObject(
                 "SELECT sum(size_bytes) FROM files WHERE owner_user_id = ?", Long.class, userId
         )).isEqualTo(3);
+    }
+
+    @Test
+    void replacesAnExistingUploadAndAssignsTheFirstFreeCopyName() throws Exception {
+        UUID original = upload("Report.txt", null, 8);
+        upload("Report (1).txt", null, 1);
+        jdbc.update("""
+                UPDATE files SET created_at = '2020-01-01T00:00:00Z', updated_at = '2020-01-01T00:00:00Z'
+                WHERE id = ?
+                """, original);
+        String oldKey = storageKey(original);
+        byte[] replacement = "new".getBytes(StandardCharsets.UTF_8);
+        byte[] copy = "copy".getBytes(StandardCharsets.UTF_8);
+
+        mvc.perform(multipart("/api/files/batch")
+                        .file(new MockMultipartFile("files", "report.txt", "text/plain", replacement))
+                        .file(new MockMultipartFile("files", "Report.txt", "text/plain", copy))
+                        .file(new MockMultipartFile("resolutions", "resolutions.json", "application/json", """
+                                [{"action":"REPLACE","replaceFileId":"%s"},{"action":"COPY"}]
+                                """.formatted(original).getBytes(StandardCharsets.UTF_8)))
+                        .requestAttr(AccessTokenFilter.AUTHENTICATED_USER_ID, userId))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$[0].id").value(original.toString()))
+                .andExpect(jsonPath("$[0].fileName").value("Report"))
+                .andExpect(jsonPath("$[0].createdAt").value("2020-01-01T00:00:00Z"))
+                .andExpect(jsonPath("$[1].fileName").value("Report (2)"));
+
+        assertThat(usedBytes()).isEqualTo(8);
+        String newKey = storageKey(original);
+        assertThat(newKey).startsWith(oldKey + "-").doesNotContain(oldKey + "/");
+        try (var content = storage.retrieve(newKey)) {
+            assertThat(content.readAllBytes()).isEqualTo(replacement);
+        }
+        assertThat(jdbc.queryForObject("""
+                SELECT updated_at > created_at FROM files WHERE id = ?
+                """, Boolean.class, original)).isTrue();
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM pending_storage_cleanup WHERE object_key = ?", Long.class, oldKey
+        )).isEqualTo(1);
+        assertThat(files.updatePreviewStatus(original, oldKey, FilePreviewStatus.READY, "obsolete-preview")).isZero();
+    }
+
+    @Test
+    void rollsBackAReplacementWhenAnotherUploadInTheBatchFails() {
+        UUID destination = createFolder("Destination", null);
+        UUID original = upload("report.txt", destination, 8);
+        String oldKey = storageKey(original);
+        var replacement = new UploadFileCommand(
+                userId, destination, "report.txt", "text/plain", 2, () -> new ByteArrayInputStream(new byte[2]), IP
+        );
+        var failingUpload = new UploadFileCommand(userId, destination, "broken.txt", "text/plain", 1, () -> {
+            throw new IOException("Upload stream stopped");
+        }, IP);
+
+        assertThatExceptionOfType(UploadException.class)
+                .isThrownBy(() -> uploads.uploadBatch(
+                        List.of(replacement, failingUpload),
+                        List.of(new UploadResolution(UploadResolution.Action.REPLACE, original), UploadResolution.CREATE)
+                ))
+                .satisfies(error -> assertThat(error.getError()).isEqualTo(UploadError.FILE_READ_FAILED));
+        assertThat(storageKey(original)).isEqualTo(oldKey);
+        assertThat(storage.size(oldKey)).isEqualTo(8);
+        assertThat(usedBytes()).isEqualTo(8);
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM pending_storage_cleanup WHERE object_key = ?", Long.class, oldKey
+        )).isZero();
+    }
+
+    private String storageKey(UUID fileId) {
+        return jdbc.queryForObject("SELECT storage_object_key FROM files WHERE id = ?", String.class, fileId);
     }
 
     private UUID createFolder(String name, UUID parent) {
