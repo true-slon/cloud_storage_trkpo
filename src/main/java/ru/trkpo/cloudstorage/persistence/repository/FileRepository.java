@@ -1,10 +1,13 @@
 package ru.trkpo.cloudstorage.persistence.repository;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -30,6 +33,19 @@ public interface FileRepository extends JpaRepository<FileEntity, UUID> {
             @Param("ownerId") UUID ownerId,
             @Param("folderId") UUID folderId
     );
+
+    List<FileEntity> findByIdIn(Collection<UUID> fileIds);
+
+    @Modifying
+    @Transactional
+    @Query("""
+            UPDATE FileEntity f
+            SET f.deleted = true
+            WHERE f.owner.id = :ownerId
+              AND f.id IN :fileIds
+              AND f.deleted = false
+            """)
+    int markDeleted(@Param("ownerId") UUID ownerId, @Param("fileIds") Collection<UUID> fileIds);
 
     @Query("""
             SELECT CASE WHEN COUNT(l) > 0 THEN true ELSE false END
