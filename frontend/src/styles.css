@@ -265,3 +265,14 @@ h1, h2, h3, p { margin-top: 0; }
 .trash-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
 .trash-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .trash-table th, .trash-table td { padding: 12px 14px; text-align: left; border-bottom: 1px solid #f0f1f5; overflow-wrap: anywhere; }
+
+.modal.preview-modal { display: flex; flex-direction: column; gap: 12px; max-width: 900px; }
+.preview-modal-header, .preview-toolbar { display: flex; align-items: center; gap: 8px; }
+.preview-modal-header { justify-content: space-between; }
+.preview-modal-title { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+.preview-content { overflow: auto; max-height: 70vh; text-align: center; }
+.preview-image { max-width: 100%; transform-origin: top center; }
+.preview-video { max-width: 100%; max-height: 68vh; }
+.preview-audio { width: 100%; }
+.preview-pdf { width: 100%; height: 68vh; border: 0; }
+.preview-text { margin: 0; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
