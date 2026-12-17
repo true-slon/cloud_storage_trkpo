@@ -3,6 +3,7 @@ package ru.trkpo.cloudstorage.web.trash;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -11,7 +12,12 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import ru.trkpo.cloudstorage.application.trash.MoveToTrashCommand;
 import ru.trkpo.cloudstorage.application.trash.MoveToTrashResult;
+import ru.trkpo.cloudstorage.application.trash.PermanentDeleteResult;
+import ru.trkpo.cloudstorage.application.trash.TrashHardDeleteService;
 import ru.trkpo.cloudstorage.application.trash.TrashService;
+import ru.trkpo.cloudstorage.application.trash.TrashItemResponse;
+import ru.trkpo.cloudstorage.application.trash.TrashRecoveryService;
+import ru.trkpo.cloudstorage.application.trash.TrashRestoreResponse;
 import ru.trkpo.cloudstorage.web.security.AccessTokenFilter;
 
 import java.util.List;
@@ -22,9 +28,55 @@ import java.util.UUID;
 public class TrashController {
 
     private final TrashService trashService;
+    private final TrashRecoveryService trashRecoveryService;
+    private final TrashHardDeleteService trashHardDeleteService;
 
-    public TrashController(TrashService trashService) {
+    public TrashController(
+            TrashService trashService,
+            TrashRecoveryService trashRecoveryService,
+            TrashHardDeleteService trashHardDeleteService
+    ) {
         this.trashService = trashService;
+        this.trashRecoveryService = trashRecoveryService;
+        this.trashHardDeleteService = trashHardDeleteService;
+    }
+
+    @GetMapping("/trash")
+    public List<TrashItemResponse> listTrash(HttpServletRequest request) {
+        return trashRecoveryService.list(
+                userId(request),
+                request.getRemoteAddr()
+        );
+    }
+
+    @PostMapping("/trash/{trashEntryId}/restore")
+    public TrashRestoreResponse restore(
+            @PathVariable UUID trashEntryId,
+            HttpServletRequest request
+    ) {
+        return trashRecoveryService.restore(
+                userId(request),
+                trashEntryId,
+                request.getRemoteAddr()
+        );
+    }
+
+    @DeleteMapping("/trash/{trashEntryId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deletePermanently(
+            @PathVariable UUID trashEntryId,
+            HttpServletRequest request
+    ) {
+        trashHardDeleteService.deleteOne(
+                userId(request),
+                trashEntryId,
+                request.getRemoteAddr()
+        );
+    }
+
+    @DeleteMapping("/trash")
+    public PermanentDeleteResult emptyTrash(HttpServletRequest request) {
+        return trashHardDeleteService.emptyTrash(userId(request), request.getRemoteAddr());
     }
 
     @DeleteMapping("/files/{fileId}")
@@ -62,5 +114,9 @@ public class TrashController {
                 folderIds,
                 request.getRemoteAddr()
         );
+    }
+
+    private static UUID userId(HttpServletRequest request) {
+        return (UUID) request.getAttribute(AccessTokenFilter.AUTHENTICATED_USER_ID);
     }
 }

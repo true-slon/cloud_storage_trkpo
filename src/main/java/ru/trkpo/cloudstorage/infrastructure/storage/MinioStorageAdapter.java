@@ -27,10 +27,16 @@ public class MinioStorageAdapter implements StoragePort {
 
     private final MinioClient client;
     private final MinioProperties properties;
+    private final ActiveStorageReadRegistry readRegistry;
 
-    public MinioStorageAdapter(MinioClient client, MinioProperties properties) {
+    public MinioStorageAdapter(
+            MinioClient client,
+            MinioProperties properties,
+            ActiveStorageReadRegistry readRegistry
+    ) {
         this.client = client;
         this.properties = properties;
+        this.readRegistry = readRegistry;
     }
 
     @Override
@@ -59,6 +65,10 @@ public class MinioStorageAdapter implements StoragePort {
     @Override
     public InputStream retrieve(String key) {
         requireKey(key);
+        return readRegistry.open(key, () -> openObject(key));
+    }
+
+    private InputStream openObject(String key) {
         try {
             return client.getObject(GetObjectArgs.builder()
                     .bucket(properties.bucket())
@@ -74,6 +84,10 @@ public class MinioStorageAdapter implements StoragePort {
     @Override
     public void delete(String key) {
         requireKey(key);
+        readRegistry.deleteWhenIdle(key, () -> deleteObject(key));
+    }
+
+    private void deleteObject(String key) {
         try {
             client.removeObject(RemoveObjectArgs.builder()
                     .bucket(properties.bucket())
