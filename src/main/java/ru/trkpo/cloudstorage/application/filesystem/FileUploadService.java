@@ -82,6 +82,7 @@ public class FileUploadService {
 
     @Transactional
     public FileItemResponse upload(UploadFileCommand command) {
+        userRepository.lockOwner(command.userId());
         String name = validateName(command.originalFilename());
         if (command.sizeBytes() < 0 || command.sizeBytes() > MAX_FILE_SIZE_BYTES) {
             throw new UploadException(UploadError.FILE_TOO_LARGE);

@@ -5,7 +5,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.trkpo.cloudstorage.application.audit.OperationContext;
 import ru.trkpo.cloudstorage.application.audit.OperationLogService;
-import ru.trkpo.cloudstorage.application.port.CachePort;
 import ru.trkpo.cloudstorage.application.port.ClockPort;
 import ru.trkpo.cloudstorage.application.port.IdGeneratorPort;
 import ru.trkpo.cloudstorage.persistence.entity.UserSessionEntity;
@@ -25,7 +24,6 @@ public class AuthService {
     private final UserSessionRepository userSessionRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenService tokenService;
-    private final CachePort cachePort;
     private final IdGeneratorPort idGenerator;
     private final ClockPort clock;
     private final OperationLogService operationLogService;
@@ -35,7 +33,6 @@ public class AuthService {
             UserSessionRepository userSessionRepository,
             PasswordEncoder passwordEncoder,
             JwtTokenService tokenService,
-            CachePort cachePort,
             IdGeneratorPort idGenerator,
             ClockPort clock,
             OperationLogService operationLogService
@@ -44,7 +41,6 @@ public class AuthService {
         this.userSessionRepository = userSessionRepository;
         this.passwordEncoder = passwordEncoder;
         this.tokenService = tokenService;
-        this.cachePort = cachePort;
         this.idGenerator = idGenerator;
         this.clock = clock;
         this.operationLogService = operationLogService;
@@ -126,11 +122,6 @@ public class AuthService {
 
         session.revoke(clock.now());
         userSessionRepository.saveAndFlush(session);
-        cachePort.put(
-                JwtTokenService.revokedSessionKey(session.getId()),
-                "revoked",
-                tokenService.accessTokenLifetime()
-        );
         operationLogService.recordSuccess(new OperationContext(
                 session.getUser().getId(),
                 "USER_LOGOUT",

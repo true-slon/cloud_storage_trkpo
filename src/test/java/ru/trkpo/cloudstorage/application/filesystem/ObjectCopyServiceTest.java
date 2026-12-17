@@ -1,6 +1,7 @@
 package ru.trkpo.cloudstorage.application.filesystem;
 
 import org.junit.jupiter.api.Test;
+import ru.trkpo.cloudstorage.application.preview.FileUploadedEvent;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FileFolderLinkEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FolderEntity;
@@ -42,6 +43,7 @@ class ObjectCopyServiceTest extends ObjectCopyTestSupport {
         assertNotEquals(sourceId, result.id());
         assertEquals(MoveObjectType.FILE, result.type());
         verify(quotaService).addUsedBytes(userId, 17);
+        verify(eventPublisher).publishEvent(new FileUploadedEvent(result.id()));
 
         var savedFile = org.mockito.ArgumentCaptor.forClass(FileEntity.class);
         verify(fileRepository).saveAndFlush(savedFile.capture());

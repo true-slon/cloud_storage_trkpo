@@ -11,6 +11,9 @@ import java.util.UUID;
 
 public interface UserRepository extends JpaRepository<UserEntity, UUID> {
 
+    @Query(value = "SELECT id FROM dat_users WHERE id = :userId FOR UPDATE", nativeQuery = true)
+    Optional<UUID> lockOwner(@Param("userId") UUID userId);
+
     boolean existsByEmailIgnoreCase(String email);
 
     Optional<UserEntity> findByEmailIgnoreCase(String email);
