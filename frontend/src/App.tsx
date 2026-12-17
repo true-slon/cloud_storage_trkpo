@@ -262,7 +262,7 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
   }
 
   async function moveToFolder(items: DriveObject[], targetFolderId: string | null) {
-    const moving = items.filter((item) => item.parentFolderId !== targetFolderId);
+    const moving = items;
     setShowMoveDialog(false);
     if (!moving.length) {
       setSelectedObjects([]);
