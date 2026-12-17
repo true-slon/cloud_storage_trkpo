@@ -2,6 +2,9 @@ package ru.trkpo.cloudstorage.application.search;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.trkpo.cloudstorage.application.filesystem.FileCategory;
+import ru.trkpo.cloudstorage.application.filesystem.FolderError;
+import ru.trkpo.cloudstorage.application.filesystem.FolderException;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FolderEntity;
 import ru.trkpo.cloudstorage.persistence.repository.FileFolderLinkRepository;
@@ -34,30 +37,70 @@ public class SearchService {
 
     @Transactional(readOnly = true)
     public List<SearchResultResponse> search(UUID userId, String query) {
+        return search(userId, query, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<SearchResultResponse> search(UUID userId, String query, FileCategory category) {
+        return search(userId, query, category, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<SearchResultResponse> search(
+            UUID userId,
+            String query,
+            FileCategory category,
+            UUID folderId
+    ) {
         if (query == null || query.isBlank()) {
             return List.of();
         }
 
+        FolderEntity searchFolder = folderId == null
+                ? null
+                : folderRepository.findByIdAndOwner_Id(folderId, userId)
+                        .filter(folder -> !folder.isDeleted())
+                        .orElseThrow(() -> new FolderException(FolderError.TARGET_FOLDER_NOT_FOUND));
+        String descendantPathPrefix = searchFolder == null ? null : searchFolder.getFullPath() + "/";
         String searchTerm = query.strip();
-        var folders = folderRepository.findByOwner_IdAndNameContainingIgnoreCaseOrderByNameAsc(
-                userId,
-                searchTerm
-        );
+        var folders = category == null
+                ? folderRepository.findByOwner_IdAndDeletedFalseAndNameContainingIgnoreCaseOrderByNameAsc(
+                        userId,
+                        searchTerm
+                )
+                : List.<FolderEntity>of();
+        if (searchFolder != null) {
+            folders = folders.stream()
+                    .filter(folder -> folder.getFullPath().startsWith(descendantPathPrefix))
+                    .toList();
+        }
         var files = fileRepository.findByOwner_IdAndDeletedFalseAndNameContainingIgnoreCaseOrderByNameAsc(
-                userId,
-                searchTerm
-        );
+                        userId,
+                        searchTerm
+                ).stream()
+                .filter(file -> category == null
+                        || FileCategory.fromMimeType(file.getMimeType()) == category)
+                .toList();
 
         Map<UUID, FolderEntity> parentFolders = files.isEmpty()
                 ? Map.of()
                 : fileFolderLinkRepository.findByFile_IdIn(
                                 files.stream().map(FileEntity::getId).toList()
                         ).stream()
+                        .filter(link -> !link.getFolder().isDeleted())
+                        .filter(link -> searchFolder == null
+                                || link.getFolder().getId().equals(searchFolder.getId())
+                                || link.getFolder().getFullPath().startsWith(descendantPathPrefix))
+                        .sorted(Comparator.comparing(link -> link.getFolder().getFullPath()))
                         .collect(Collectors.toMap(
                                 link -> link.getFile().getId(),
                                 link -> link.getFolder(),
                                 (first, ignored) -> first
                         ));
+
+        if (searchFolder != null) {
+            files = files.stream().filter(file -> parentFolders.containsKey(file.getId())).toList();
+        }
 
         var results = new ArrayList<SearchResultResponse>(folders.size() + files.size());
         folders.stream().map(SearchService::toFolderResult).forEach(results::add);
@@ -77,6 +120,7 @@ public class SearchService {
         return new SearchResultResponse(
                 folder.getId(),
                 SearchResultType.FOLDER,
+                null,
                 folder.getName(),
                 folder.getFullPath(),
                 folder.getParent() == null ? null : folder.getParent().getId(),
@@ -91,6 +135,7 @@ public class SearchService {
         return new SearchResultResponse(
                 file.getId(),
                 SearchResultType.FILE,
+                FileCategory.fromMimeType(file.getMimeType()),
                 file.getName(),
                 parentPath + "/" + file.getName(),
                 parent == null ? null : parent.getId(),
