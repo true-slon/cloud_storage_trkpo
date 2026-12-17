@@ -9,7 +9,7 @@ export function formatSize(sizeBytes: number): string {
     value /= 1024;
     unit += 1;
   }
-  return `${value.toLocaleString("ru-RU", { maximumFractionDigits: 2 })} ${units[unit]} (${exact})`;
+  return `${value.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ${units[unit]} (${exact})`;
 }
 
 export function formatDateTime(value: string): string {
@@ -21,9 +21,8 @@ export function formatDateTime(value: string): string {
     month: "2-digit",
     year: "numeric",
     hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit"
-  });
+    minute: "2-digit"
+  }).replace(", ", " ");
 }
 
 export function formatType(properties: {
