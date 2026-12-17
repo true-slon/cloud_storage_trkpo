@@ -11,6 +11,7 @@ import java.util.UUID;
 
 public interface FileRepository extends JpaRepository<FileEntity, UUID> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     Optional<FileEntity> findByIdAndOwner_Id(UUID id, UUID ownerId);
 
     @Query("""
