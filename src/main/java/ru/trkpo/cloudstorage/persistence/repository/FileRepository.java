@@ -9,6 +9,7 @@ import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FilePreviewStatus;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface FileRepository extends JpaRepository<FileEntity, UUID> {
@@ -46,6 +47,8 @@ public interface FileRepository extends JpaRepository<FileEntity, UUID> {
             @Param("status") FilePreviewStatus status,
             @Param("storageKey") String storageKey
     );
+
+    Optional<FileEntity> findByIdAndOwner_IdAndDeletedFalse(UUID fileId, UUID ownerId);
 
     @Query("""
             SELECT CASE WHEN COUNT(l) > 0 THEN true ELSE false END
