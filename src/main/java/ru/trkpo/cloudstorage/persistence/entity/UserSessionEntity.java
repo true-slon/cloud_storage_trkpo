@@ -3,8 +3,6 @@ package ru.trkpo.cloudstorage.persistence.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
@@ -18,7 +16,6 @@ import java.util.UUID;
 public class UserSessionEntity {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -47,6 +44,26 @@ public class UserSessionEntity {
     private Instant revokedAt;
 
     protected UserSessionEntity() {
+    }
+
+    public UserSessionEntity(
+            UUID id,
+            UserEntity user,
+            String tokenHash,
+            String ipAddress,
+            String userAgent,
+            Instant createdAt,
+            Instant lastActivityAt,
+            Instant expiresAt
+    ) {
+        this.id = id;
+        this.user = user;
+        this.tokenHash = tokenHash;
+        this.ipAddress = ipAddress;
+        this.userAgent = userAgent;
+        this.createdAt = createdAt;
+        this.lastActivityAt = lastActivityAt;
+        this.expiresAt = expiresAt;
     }
 
     public UUID getId() {
@@ -83,5 +100,14 @@ public class UserSessionEntity {
 
     public Instant getRevokedAt() {
         return revokedAt;
+    }
+
+    public void renew(Instant lastActivityAt, Instant expiresAt) {
+        this.lastActivityAt = lastActivityAt;
+        this.expiresAt = expiresAt;
+    }
+
+    public void revoke(Instant revokedAt) {
+        this.revokedAt = revokedAt;
     }
 }
