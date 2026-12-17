@@ -6,14 +6,20 @@ import Modal from "./Modal";
 interface FolderPickerDialogProps {
   onClose: () => void;
   onSelect: (folderId: string | null) => void;
+  operation?: "move" | "copy";
 }
 
-export default function FolderPickerDialog({ onClose, onSelect }: FolderPickerDialogProps) {
+export default function FolderPickerDialog({
+  onClose,
+  onSelect,
+  operation = "move"
+}: FolderPickerDialogProps) {
   const [breadcrumbs, setBreadcrumbs] = useState<FolderItem[]>([]);
   const [folders, setFolders] = useState<FolderItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const currentFolder = breadcrumbs.at(-1) ?? null;
+  const actionLabel = operation === "copy" ? "Копировать" : "Переместить";
 
   useEffect(() => {
     let active = true;
@@ -48,7 +54,9 @@ export default function FolderPickerDialog({ onClose, onSelect }: FolderPickerDi
             disabled={loading || Boolean(error)}
             onClick={() => onSelect(currentFolder?.id ?? null)}
           >
-            {currentFolder ? `Переместить в «${currentFolder.folderName}»` : "Переместить в корень"}
+            {currentFolder
+              ? `${actionLabel} в «${currentFolder.folderName}»`
+              : `${actionLabel} в корень`}
           </button>
         </>
       )}

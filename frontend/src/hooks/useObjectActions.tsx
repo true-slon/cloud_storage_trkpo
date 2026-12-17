@@ -14,6 +14,8 @@ import { toObjectRef } from "../utils/objectModel";
 interface UseObjectActionsOptions {
   onChanged?: () => void;
   onMove?: () => void;
+  onCopy?: () => void;
+  onDelete?: () => void;
 }
 
 export default function useObjectActions(
@@ -43,8 +45,10 @@ export default function useObjectActions(
 
   const items = [
     { key: "move", label: "Переместить", icon: "↗", onSelect: () => options.onMove?.() },
+    { key: "copy", label: "Копировать", icon: "⧉", onSelect: () => options.onCopy?.() },
     { key: "rename", label: "Переименовать", icon: "✏️", onSelect: () => setDialog("rename") },
-    { key: "properties", label: "Свойства", icon: "ℹ️", onSelect: () => setDialog("properties") }
+    { key: "properties", label: "Свойства", icon: "ℹ️", onSelect: () => setDialog("properties") },
+    { key: "delete", label: "Удалить", icon: "🗑", onSelect: () => options.onDelete?.() }
   ];
 
   const overlays = (

@@ -73,6 +73,21 @@ export interface MoveObjectsResponse {
   results: MoveItemResult[];
 }
 
+export interface CopyObjectInput {
+  type: ObjectType;
+  id: string;
+}
+
+export interface CopyItemResult {
+  type: ObjectType;
+  sourceId: string;
+  id: string;
+}
+
+export interface CopyObjectsResponse {
+  results: CopyItemResult[];
+}
+
 export interface ObjectProperties {
   type: ObjectType;
   id: string;
@@ -290,6 +305,60 @@ export async function generateCopyName({
   return request<GeneratedCopyName>(`/api/objects/generate-copy-name?${params}`);
 }
 
+export async function copyObjects(
+  objects: CopyObjectInput[],
+  targetFolderId?: string | null
+): Promise<CopyObjectsResponse> {
+  const response = await request<unknown>("/api/objects/copy", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      objects,
+      ...(targetFolderId == null ? {} : { targetFolderId })
+    })
+  });
+  return parseCopyObjectsResponse(response, objects);
+}
+
+function parseCopyObjectsResponse(
+  value: unknown,
+  requestedObjects: CopyObjectInput[]
+): CopyObjectsResponse {
+  if (!isRecord(value) || !Array.isArray(value.results)) {
+    throw new Error("Сервер вернул некорректный результат копирования");
+  }
+
+  const expected = new Set(requestedObjects.map((object) => `${object.type}:${object.id}`));
+  if (expected.size !== requestedObjects.length || value.results.length !== requestedObjects.length) {
+    throw new Error("Сервер вернул неполные результаты копирования");
+  }
+
+  const seen = new Set<string>();
+  const results = value.results.map((candidate): CopyItemResult => {
+    if (
+      !isRecord(candidate)
+      || !isObjectType(candidate.type)
+      || typeof candidate.sourceId !== "string"
+      || typeof candidate.id !== "string"
+    ) {
+      throw new Error("Сервер вернул некорректный результат копирования");
+    }
+
+    const key = `${candidate.type}:${candidate.sourceId}`;
+    if (!expected.has(key) || seen.has(key)) {
+      throw new Error("Сервер вернул некорректный результат копирования");
+    }
+    seen.add(key);
+    return {
+      type: candidate.type,
+      sourceId: candidate.sourceId,
+      id: candidate.id
+    };
+  });
+
+  return { results };
+}
+
 export async function moveObjects(
   items: MoveObjectInput[],
   targetFolderId?: string | null
@@ -357,6 +426,55 @@ function isMoveItemStatus(value: unknown): value is MoveItemStatus {
     || value === "UNCHANGED"
     || value === "CONFLICT"
     || value === "SKIPPED";
+}
+
+export async function moveToTrash(objects: { type: ObjectType; id: string }[]): Promise<void> {
+  const ids = (type: ObjectType) =>
+    objects.filter((object) => object.type === type).map((object) => object.id);
+  await request("/api/trash", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fileIds: ids("FILE"), folderIds: ids("FOLDER") })
+  });
+}
+
+export interface TrashItem {
+  trashEntryId: string;
+  objectType: ObjectType;
+  objectId: string;
+  name: string;
+  originalPath: string;
+  sizeBytes: number;
+  deletedAt: string;
+  daysUntilAutoDelete: number;
+}
+
+export interface TrashRestoreResult {
+  objectId: string;
+  objectType: ObjectType;
+  name: string;
+  restoredPath: string;
+  restoredToRoot: boolean;
+  notification: string | null;
+}
+
+export async function getTrash(): Promise<TrashItem[]> {
+  return request<TrashItem[]>("/api/trash");
+}
+
+export async function restoreFromTrash(trashEntryId: string): Promise<TrashRestoreResult> {
+  return request<TrashRestoreResult>(
+    `/api/trash/${encodeURIComponent(trashEntryId)}/restore`,
+    { method: "POST" }
+  );
+}
+
+export async function deleteFromTrash(trashEntryId: string): Promise<void> {
+  await request<void>(`/api/trash/${encodeURIComponent(trashEntryId)}`, { method: "DELETE" });
+}
+
+export async function emptyTrash(): Promise<void> {
+  await request("/api/trash", { method: "DELETE" });
 }
 
 export async function getObjectProperties(
