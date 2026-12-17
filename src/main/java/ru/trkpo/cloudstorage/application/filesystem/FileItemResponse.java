@@ -10,6 +10,7 @@ public record FileItemResponse(
         String fileName,
         String fileExtension,
         String mimeType,
+        String nameMimeType,
         long fileSizeBytes,
         String category,
         String previewStatus,
@@ -18,6 +19,8 @@ public record FileItemResponse(
         Instant createdAt,
         Instant updatedAt
 ) {
+
+    private static final FileTypeDetector NAME_TYPE_DETECTOR = new FileTypeDetector();
 
     public static FileItemResponse from(FileEntity file, UUID parentFolderId, String parentPath) {
         String fullName = file.getName();
@@ -33,6 +36,7 @@ public record FileItemResponse(
                 fileName,
                 fileExtension,
                 file.getMimeType(),
+                NAME_TYPE_DETECTOR.detectByName(fullName),
                 file.getSizeBytes(),
                 categoryFor(file.getMimeType()),
                 "PENDING",
