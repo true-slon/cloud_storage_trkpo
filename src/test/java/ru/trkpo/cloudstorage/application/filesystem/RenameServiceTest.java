@@ -86,7 +86,7 @@ class RenameServiceTest {
     }
 
     @Test
-    void renamesFileAndRedetectsMimeTypeWhenExtensionChanges() {
+    void renamesFileAndKeepsMimeTypeWhenExtensionChanges() {
         when(nameService.validateAndAssertUnique(
                 userId,
                 null,
@@ -103,9 +103,11 @@ class RenameServiceTest {
                 renameService.renameFile(userId, fileId, "report.docx", "127.0.0.1");
 
         assertEquals("report.docx", file.getName());
+        assertEquals("application/pdf", file.getMimeType());
+        assertEquals("application/pdf", response.mimeType());
         assertEquals(
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                file.getMimeType()
+                response.nameMimeType()
         );
         assertEquals(createdAt, file.getCreatedAt());
         assertEquals(changedAt, file.getUpdatedAt());

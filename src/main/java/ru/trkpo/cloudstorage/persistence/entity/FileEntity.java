@@ -113,9 +113,8 @@ public class FileEntity {
         return updatedAt;
     }
 
-    public void rename(String name, String mimeType, Instant updatedAt) {
+    public void rename(String name, Instant updatedAt) {
         this.name = name;
-        this.mimeType = mimeType;
         this.updatedAt = updatedAt;
     }
 }
