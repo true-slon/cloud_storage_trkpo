@@ -233,14 +233,19 @@ export async function checkQuota(totalSizeBytes: number): Promise<void> {
   });
 }
 
+export type UploadResolution =
+  | { action: "CREATE" | "COPY" }
+  | { action: "REPLACE"; replaceFileId: string };
+
 export async function uploadFiles(
   files: File[],
-  parentFolderId: string | null
+  parentFolderId: string | null,
+  resolutions?: UploadResolution[]
 ): Promise<FileItem[]> {
   const query = parentFolderId
     ? `?parentFolderId=${encodeURIComponent(parentFolderId)}`
     : "";
-  if (files.length === 1) {
+  if (files.length === 1 && !resolutions) {
     const formData = new FormData();
     formData.append("file", files[0]);
     return [
@@ -252,6 +257,9 @@ export async function uploadFiles(
   }
   const formData = new FormData();
   files.forEach((file) => formData.append("files", file));
+  if (resolutions) {
+    formData.append("resolutions", new Blob([JSON.stringify(resolutions)], { type: "application/json" }));
+  }
   return request<FileItem[]>(`/api/files/batch${query}`, {
     method: "POST",
     body: formData

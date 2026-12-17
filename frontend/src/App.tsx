@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, DragEvent, FormEvent, MouseEvent } from "react";
 import {
   ApiError,
@@ -23,6 +23,7 @@ import {
   type MoveConflictResolution,
   type ObjectType,
   type StorageQuota,
+  type UploadResolution,
   type UserProfile
 } from "./api";
 import SearchBar from "./components/SearchBar";
@@ -34,6 +35,7 @@ import FolderPickerDialog from "./components/FolderPickerDialog";
 import MoveConflictDialog from "./components/MoveConflictDialog";
 import DeleteDialog from "./components/DeleteDialog";
 import FilePreviewDialog from "./components/FilePreviewDialog";
+import UploadConflictDialog, { type UploadConflictChoice } from "./components/UploadConflictDialog";
 import TrashPage from "./components/TrashPage";
 import { toObjectRef } from "./utils/objectModel";
 import { AUTH_MESSAGES, validateEmail, validatePassword } from "./utils/authValidation";
@@ -49,6 +51,18 @@ interface MoveConflictFlow {
   skipped: number;
   replaceUnavailable: boolean;
   message: string;
+}
+
+interface UploadConflict {
+  fileName: string;
+  conflictingType: "FILE" | "FOLDER" | "SELECTION";
+  canReplace: boolean;
+}
+
+interface UploadPlan {
+  files: File[];
+  resolutions: UploadResolution[];
+  additionalBytes: number;
 }
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024 * 1024;
@@ -221,6 +235,8 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
   const [showCopyDialog, setShowCopyDialog] = useState(false);
   const [deleteTargets, setDeleteTargets] = useState<DriveObject[]>([]);
   const [moveConflictFlow, setMoveConflictFlow] = useState<MoveConflictFlow | null>(null);
+  const [uploadConflict, setUploadConflict] = useState<UploadConflict | null>(null);
+  const pendingUploadChoice = useRef<((choice: UploadConflictChoice | null) => void) | null>(null);
   const [view, setView] = useState<"files" | "trash">("files");
   const [searchQuery, setSearchQuery] = useState("");
   const search = useSearch(view === "files" ? searchQuery : "", {
@@ -264,6 +280,8 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
     [quota]
   );
 
+  useEffect(() => () => pendingUploadChoice.current?.(null), []);
+
   async function submitFolder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -284,25 +302,84 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
   async function handleUpload(event: ChangeEvent<HTMLInputElement>) {
     const selected = Array.from(event.target.files ?? []);
     event.target.value = "";
-    if (!selected.length) return;
+    if (!selected.length || busy) return;
     setBusy(true);
     setNotice(null);
+    const parentId = currentFolder?.id ?? null;
     try {
       const oversized = selected.find((file) => file.size > MAX_FILE_BYTES);
       if (oversized) throw new Error(`Файл «${oversized.name}» превышает лимит 4 ГБ`);
-      const totalBytes = selected.reduce((total, file) => total + file.size, 0);
-      await checkQuota(totalBytes);
-      await uploadFiles(selected, currentFolder?.id ?? null);
-      setNotice({
-        text: selected.length === 1 ? "Файл загружен" : `Загружено файлов: ${selected.length}`,
-        tone: "success"
-      });
-      await loadData();
+      for (let attempt = 0; ; attempt++) {
+        const plan = await planUpload(selected, parentId);
+        if (!plan) return;
+        if (!plan.files.length) {
+          setNotice({ text: "Все выбранные файлы пропущены", tone: "success" });
+          return;
+        }
+        try {
+          if (plan.additionalBytes > 0) await checkQuota(plan.additionalBytes);
+          const hasResolutions = plan.resolutions.some(({ action }) => action !== "CREATE");
+          await uploadFiles(plan.files, parentId, hasResolutions ? plan.resolutions : undefined);
+        } catch (reason) {
+          if (attempt === 0 && reason instanceof ApiError && reason.code === "NAME_CONFLICT") continue;
+          throw reason;
+        }
+        const skipped = selected.length - plan.files.length;
+        const uploaded = plan.files.length === 1 ? "Файл загружен" : `Загружено файлов: ${plan.files.length}`;
+        setNotice({ text: skipped ? `${uploaded}. Пропущено: ${skipped}` : uploaded, tone: "success" });
+        await loadData();
+        return;
+      }
     } catch (reason) {
       setNotice({ text: messageFor(reason), tone: "error" });
     } finally {
       setBusy(false);
     }
+  }
+
+  async function planUpload(files: File[], parentId: string | null): Promise<UploadPlan | null> {
+    const destination = await getFolderListing(parentId);
+    const existing = new Map(
+      destination.files.map((file) => [uploadNameKey(file.fullPath.split("/").at(-1) ?? file.fileName), file])
+    );
+    const folderNames = new Set(destination.folders.map((folder) => uploadNameKey(folder.folderName)));
+    const claimedNames = new Set<string>();
+    const plan: UploadPlan = { files: [], resolutions: [], additionalBytes: 0 };
+    for (const file of files) {
+      const key = uploadNameKey(file.name);
+      const replaced = existing.get(key);
+      const folderConflict = folderNames.has(key);
+      const selectionConflict = claimedNames.has(key);
+      let resolution: UploadResolution = { action: "CREATE" };
+      if (replaced || folderConflict || selectionConflict) {
+        const choice = await new Promise<UploadConflictChoice | null>((resolve) => {
+          pendingUploadChoice.current = resolve;
+          setUploadConflict({
+            fileName: file.name,
+            conflictingType: selectionConflict ? "SELECTION" : folderConflict ? "FOLDER" : "FILE",
+            canReplace: Boolean(replaced && !folderConflict && !selectionConflict)
+          });
+        });
+        if (choice === null) return null;
+        if (choice === "SKIP") continue;
+        resolution = choice === "REPLACE" && replaced
+          ? { action: "REPLACE", replaceFileId: replaced.id }
+          : { action: "COPY" };
+      }
+
+      if (resolution.action !== "COPY") claimedNames.add(key);
+      plan.files.push(file);
+      plan.resolutions.push(resolution);
+      plan.additionalBytes += file.size - (resolution.action === "REPLACE" ? replaced?.fileSizeBytes ?? 0 : 0);
+    }
+    return plan;
+  }
+
+  function resolveUploadConflict(choice: UploadConflictChoice | null) {
+    const resolve = pendingUploadChoice.current;
+    pendingUploadChoice.current = null;
+    setUploadConflict(null);
+    resolve?.(choice);
   }
 
   async function handleSignOut() {
@@ -860,6 +937,8 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
 
           </>)}
 
+          {uploadConflict && <UploadConflictDialog {...uploadConflict} onChoose={resolveUploadConflict} />}
+
           <footer className="page-footer">
             <span>Cloud Storage · локальная версия</span>
             <span>API <i className="status-dot" /> подключён</span>
@@ -986,6 +1065,10 @@ function FileRow({
 function objectKey(item: DriveObject): string {
   const { type, id } = toObjectRef(item);
   return `${type}:${id}`;
+}
+
+function uploadNameKey(name: string): string {
+  return name.trim().toLowerCase();
 }
 
 function isObjectReference(value: unknown): value is { type: ObjectType; id: string } {
