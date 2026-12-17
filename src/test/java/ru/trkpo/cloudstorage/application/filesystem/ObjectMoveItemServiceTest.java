@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import ru.trkpo.cloudstorage.application.cache.CacheInvalidator;
 import ru.trkpo.cloudstorage.application.port.ClockPort;
+import ru.trkpo.cloudstorage.application.trash.TrashService;
 import ru.trkpo.cloudstorage.persistence.entity.FileFolderLinkEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FileFolderLinkId;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
@@ -35,13 +36,17 @@ class ObjectMoveItemServiceTest {
     private final FolderRepository folderRepository = mock(FolderRepository.class);
     private final CacheInvalidator cacheInvalidator = mock(CacheInvalidator.class);
     private final ClockPort clock = mock(ClockPort.class);
+    private final TrashService trashService = mock(TrashService.class);
     private final ObjectMoveItemService service = new ObjectMoveItemService(
             fileRepository,
             linkRepository,
             folderRepository,
             cacheInvalidator,
-            clock
+            clock,
+            trashService
     );
+
+    private static final String IP_ADDRESS = "203.0.113.10";
 
     private final UUID userId = UUID.randomUUID();
     private final UUID destinationId = UUID.randomUUID();
@@ -83,7 +88,8 @@ class ObjectMoveItemServiceTest {
         ObjectMoveStatus status = service.move(
                 userId,
                 new ObjectReference(MoveObjectType.FILE, fileId),
-                destinationId
+                destinationId,
+                IP_ADDRESS
         );
 
         assertEquals(ObjectMoveStatus.MOVED, status);
@@ -117,7 +123,8 @@ class ObjectMoveItemServiceTest {
         ObjectMoveStatus status = service.move(
                 userId,
                 new ObjectReference(MoveObjectType.FILE, fileId),
-                destinationId
+                destinationId,
+                IP_ADDRESS
         );
 
         assertEquals(ObjectMoveStatus.MOVED, status);
@@ -138,7 +145,8 @@ class ObjectMoveItemServiceTest {
         ObjectMoveStatus status = service.move(
                 userId,
                 new ObjectReference(MoveObjectType.FILE, fileId),
-                destinationId
+                destinationId,
+                IP_ADDRESS
         );
 
         assertEquals(ObjectMoveStatus.UNCHANGED, status);
@@ -168,7 +176,8 @@ class ObjectMoveItemServiceTest {
         ObjectMoveStatus status = service.move(
                 userId,
                 new ObjectReference(MoveObjectType.FILE, fileId),
-                destinationId
+                destinationId,
+                IP_ADDRESS
         );
 
         assertEquals(ObjectMoveStatus.CONFLICT, status);
@@ -192,33 +201,11 @@ class ObjectMoveItemServiceTest {
         ObjectMoveStatus status = service.move(
                 userId,
                 new ObjectReference(MoveObjectType.FILE, fileId, MoveConflictResolution.SKIP, null),
-                destinationId
+                destinationId,
+                IP_ADDRESS
         );
 
         assertEquals(ObjectMoveStatus.SKIPPED, status);
-        verify(linkRepository, never()).deleteAll(any());
-        verify(linkRepository, never()).saveAndFlush(any(FileFolderLinkEntity.class));
-        verify(fileRepository, never()).saveAndFlush(any());
-        verifyNoInteractions(cacheInvalidator);
-    }
-
-    @Test
-    void refusesReplaceWithoutChangingTheConflictingFile() {
-        UUID fileId = UUID.randomUUID();
-        FolderEntity source = folder(UUID.randomUUID(), null, "source", "/source");
-        FileEntity file = mock(FileEntity.class);
-        FileFolderLinkEntity sourceLink = link(fileId, source.getId(), file, source);
-        when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
-        when(file.isDeleted()).thenReturn(false);
-        when(linkRepository.findByFile_Id(fileId)).thenReturn(List.of(sourceLink));
-
-        ObjectMoveStatus status = service.move(
-                userId,
-                new ObjectReference(MoveObjectType.FILE, fileId, MoveConflictResolution.REPLACE, null),
-                destinationId
-        );
-
-        assertEquals(ObjectMoveStatus.CONFLICT, status);
         verify(linkRepository, never()).deleteAll(any());
         verify(linkRepository, never()).saveAndFlush(any(FileFolderLinkEntity.class));
         verify(fileRepository, never()).saveAndFlush(any());
@@ -244,7 +231,8 @@ class ObjectMoveItemServiceTest {
         ObjectMoveStatus status = service.move(
                 userId,
                 new ObjectReference(MoveObjectType.FILE, fileId, MoveConflictResolution.RENAME, "renamed.pdf"),
-                destinationId
+                destinationId,
+                IP_ADDRESS
         );
 
         assertEquals(ObjectMoveStatus.MOVED, status);
@@ -268,7 +256,8 @@ class ObjectMoveItemServiceTest {
         ObjectMoveException exception = assertThrows(ObjectMoveException.class, () -> service.move(
                 userId,
                 new ObjectReference(MoveObjectType.FILE, fileId, MoveConflictResolution.RENAME, "../escape"),
-                destinationId
+                destinationId,
+                IP_ADDRESS
         ));
 
         assertEquals(ObjectMoveError.INVALID_REQUEST, exception.getError());
@@ -288,7 +277,8 @@ class ObjectMoveItemServiceTest {
         ObjectMoveStatus status = service.move(
                 userId,
                 new ObjectReference(MoveObjectType.FILE, fileId),
-                destinationId
+                destinationId,
+                IP_ADDRESS
         );
 
         assertEquals(ObjectMoveStatus.MOVED, status);
@@ -313,7 +303,8 @@ class ObjectMoveItemServiceTest {
         ObjectMoveStatus status = service.move(
                 userId,
                 new ObjectReference(MoveObjectType.FOLDER, folderId),
-                destinationId
+                destinationId,
+                IP_ADDRESS
         );
 
         assertEquals(ObjectMoveStatus.MOVED, status);
@@ -343,7 +334,8 @@ class ObjectMoveItemServiceTest {
         ObjectMoveStatus status = service.move(
                 userId,
                 new ObjectReference(MoveObjectType.FOLDER, folderId),
-                destinationId
+                destinationId,
+                IP_ADDRESS
         );
 
         assertEquals(ObjectMoveStatus.CONFLICT, status);
@@ -365,7 +357,8 @@ class ObjectMoveItemServiceTest {
         ObjectMoveStatus status = service.move(
                 userId,
                 new ObjectReference(MoveObjectType.FOLDER, folderId, MoveConflictResolution.RENAME, "reports-copy"),
-                destinationId
+                destinationId,
+                IP_ADDRESS
         );
 
         assertEquals(ObjectMoveStatus.MOVED, status);
@@ -386,7 +379,8 @@ class ObjectMoveItemServiceTest {
         ObjectMoveException exception = assertThrows(ObjectMoveException.class, () -> service.move(
                 userId,
                 new ObjectReference(MoveObjectType.FOLDER, folderId),
-                destinationId
+                destinationId,
+                IP_ADDRESS
         ));
 
         assertEquals(ObjectMoveError.CANNOT_MOVE_TO_SELF_OR_DESCENDANT, exception.getError());
@@ -402,7 +396,8 @@ class ObjectMoveItemServiceTest {
         ObjectMoveStatus status = service.move(
                 userId,
                 new ObjectReference(MoveObjectType.FOLDER, folderId),
-                destinationId
+                destinationId,
+                IP_ADDRESS
         );
 
         assertEquals(ObjectMoveStatus.UNCHANGED, status);
@@ -418,7 +413,8 @@ class ObjectMoveItemServiceTest {
         ObjectMoveException foreign = assertThrows(ObjectMoveException.class, () -> service.move(
                 userId,
                 new ObjectReference(MoveObjectType.FOLDER, foreignFolderId),
-                destinationId
+                destinationId,
+                IP_ADDRESS
         ));
         assertEquals(ObjectMoveError.ACCESS_DENIED, foreign.getError());
 
@@ -428,7 +424,8 @@ class ObjectMoveItemServiceTest {
         ObjectMoveException missing = assertThrows(ObjectMoveException.class, () -> service.move(
                 userId,
                 new ObjectReference(MoveObjectType.FILE, missingFileId),
-                destinationId
+                destinationId,
+                IP_ADDRESS
         ));
         assertEquals(ObjectMoveError.OBJECT_NOT_FOUND, missing.getError());
 
@@ -438,7 +435,8 @@ class ObjectMoveItemServiceTest {
         ObjectMoveException missingTarget = assertThrows(ObjectMoveException.class, () -> service.move(
                 userId,
                 new ObjectReference(MoveObjectType.FILE, missingFileId),
-                missingDestinationId
+                missingDestinationId,
+                IP_ADDRESS
         ));
         assertEquals(ObjectMoveError.TARGET_FOLDER_NOT_FOUND, missingTarget.getError());
     }
@@ -452,7 +450,8 @@ class ObjectMoveItemServiceTest {
         ObjectMoveException exception = assertThrows(ObjectMoveException.class, () -> service.move(
                 userId,
                 new ObjectReference(MoveObjectType.FOLDER, folderId),
-                folderId
+                folderId,
+                IP_ADDRESS
         ));
 
         assertEquals(ObjectMoveError.CANNOT_MOVE_TO_SELF_OR_DESCENDANT, exception.getError());

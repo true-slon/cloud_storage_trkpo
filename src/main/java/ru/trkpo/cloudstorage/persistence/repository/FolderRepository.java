@@ -87,4 +87,32 @@ public interface FolderRepository extends JpaRepository<FolderEntity, UUID> {
             @Param("name") String name,
             @Param("excludedFolderId") UUID excludedFolderId
     );
+
+    @Query("""
+            SELECT f FROM FolderEntity f
+            WHERE f.owner.id = :ownerId
+              AND f.deleted = false
+              AND LOWER(TRIM(f.name)) = LOWER(:name)
+              AND ((:parentId IS NULL AND f.parent IS NULL) OR f.parent.id = :parentId)
+            """)
+    List<FolderEntity> findSiblingsNamed(
+            @Param("ownerId") UUID ownerId,
+            @Param("parentId") UUID parentId,
+            @Param("name") String name
+    );
+
+    @Query("""
+            SELECT f FROM FolderEntity f
+            WHERE f.owner.id = :ownerId
+              AND f.id <> :excludedFolderId
+              AND f.deleted = false
+              AND LOWER(TRIM(f.name)) = LOWER(:name)
+              AND ((:parentId IS NULL AND f.parent IS NULL) OR f.parent.id = :parentId)
+            """)
+    List<FolderEntity> findSiblingsNamedExcludingFolder(
+            @Param("ownerId") UUID ownerId,
+            @Param("parentId") UUID parentId,
+            @Param("name") String name,
+            @Param("excludedFolderId") UUID excludedFolderId
+    );
 }

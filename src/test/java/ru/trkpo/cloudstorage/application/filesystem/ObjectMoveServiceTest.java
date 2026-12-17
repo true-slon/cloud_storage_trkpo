@@ -29,13 +29,14 @@ class ObjectMoveServiceTest {
     private final ObjectMoveService service = new ObjectMoveService(itemService, operationLogService);
     private final UUID userId = UUID.randomUUID();
     private final UUID destinationId = UUID.randomUUID();
+    private static final String IP_ADDRESS = "127.0.0.1";
 
     @Test
     void rollsBackWholeBatchWhenAnItemIsInvalid() {
         ObjectReference first = new ObjectReference(MoveObjectType.FILE, UUID.randomUUID());
         ObjectReference second = new ObjectReference(MoveObjectType.FOLDER, UUID.randomUUID());
-        when(itemService.move(userId, first, destinationId)).thenReturn(ObjectMoveStatus.MOVED);
-        when(itemService.move(userId, second, destinationId))
+        when(itemService.move(userId, first, destinationId, IP_ADDRESS)).thenReturn(ObjectMoveStatus.MOVED);
+        when(itemService.move(userId, second, destinationId, IP_ADDRESS))
                 .thenThrow(new ObjectMoveException(ObjectMoveError.OBJECT_NOT_FOUND));
         var transactionManager = new RecordingTransactionManager();
         ObjectMoveService transactionalService = proxy(transactionManager);
@@ -54,8 +55,8 @@ class ObjectMoveServiceTest {
     void rollsBackWholeBatchWhenPersistenceFails() {
         ObjectReference first = new ObjectReference(MoveObjectType.FILE, UUID.randomUUID());
         ObjectReference second = new ObjectReference(MoveObjectType.FILE, UUID.randomUUID());
-        when(itemService.move(userId, first, destinationId)).thenReturn(ObjectMoveStatus.MOVED);
-        when(itemService.move(userId, second, destinationId))
+        when(itemService.move(userId, first, destinationId, IP_ADDRESS)).thenReturn(ObjectMoveStatus.MOVED);
+        when(itemService.move(userId, second, destinationId, IP_ADDRESS))
                 .thenThrow(new DataIntegrityViolationException("database constraint"));
         var transactionManager = new RecordingTransactionManager();
         ObjectMoveService transactionalService = proxy(transactionManager);
@@ -73,8 +74,8 @@ class ObjectMoveServiceTest {
     void returnsResultsForAllItemsOnSuccessWithinOneTransaction() {
         ObjectReference file = new ObjectReference(MoveObjectType.FILE, UUID.randomUUID());
         ObjectReference folder = new ObjectReference(MoveObjectType.FOLDER, UUID.randomUUID());
-        when(itemService.move(userId, file, destinationId)).thenReturn(ObjectMoveStatus.MOVED);
-        when(itemService.move(userId, folder, destinationId)).thenReturn(ObjectMoveStatus.UNCHANGED);
+        when(itemService.move(userId, file, destinationId, IP_ADDRESS)).thenReturn(ObjectMoveStatus.MOVED);
+        when(itemService.move(userId, folder, destinationId, IP_ADDRESS)).thenReturn(ObjectMoveStatus.UNCHANGED);
         var transactionManager = new RecordingTransactionManager();
         ObjectMoveService transactionalService = proxy(transactionManager);
 
@@ -105,10 +106,10 @@ class ObjectMoveServiceTest {
                 MoveObjectType.FOLDER, UUID.randomUUID(), MoveConflictResolution.RENAME, "renamed"
         );
         ObjectReference noConflict = new ObjectReference(MoveObjectType.FILE, UUID.randomUUID());
-        when(itemService.move(userId, replace, destinationId)).thenReturn(ObjectMoveStatus.CONFLICT);
-        when(itemService.move(userId, skip, destinationId)).thenReturn(ObjectMoveStatus.SKIPPED);
-        when(itemService.move(userId, rename, destinationId)).thenReturn(ObjectMoveStatus.MOVED);
-        when(itemService.move(userId, noConflict, destinationId)).thenReturn(ObjectMoveStatus.MOVED);
+        when(itemService.move(userId, replace, destinationId, IP_ADDRESS)).thenReturn(ObjectMoveStatus.CONFLICT);
+        when(itemService.move(userId, skip, destinationId, IP_ADDRESS)).thenReturn(ObjectMoveStatus.SKIPPED);
+        when(itemService.move(userId, rename, destinationId, IP_ADDRESS)).thenReturn(ObjectMoveStatus.MOVED);
+        when(itemService.move(userId, noConflict, destinationId, IP_ADDRESS)).thenReturn(ObjectMoveStatus.MOVED);
 
         var transactionManager = new RecordingTransactionManager();
         ObjectMoveService transactionalService = proxy(transactionManager);
@@ -123,7 +124,8 @@ class ObjectMoveServiceTest {
         verify(itemService, times(4)).move(
                 eq(userId),
                 org.mockito.ArgumentMatchers.any(),
-                eq(destinationId)
+                eq(destinationId),
+                eq(IP_ADDRESS)
         );
         verify(operationLogService, times(2)).recordFailure(
                 org.mockito.ArgumentMatchers.any(),
@@ -135,7 +137,7 @@ class ObjectMoveServiceTest {
     }
 
     private MoveObjectsCommand command(ObjectReference... objects) {
-        return new MoveObjectsCommand(userId, List.of(objects), destinationId, "127.0.0.1");
+        return new MoveObjectsCommand(userId, List.of(objects), destinationId, IP_ADDRESS);
     }
 
     private ObjectMoveService proxy(RecordingTransactionManager transactionManager) {

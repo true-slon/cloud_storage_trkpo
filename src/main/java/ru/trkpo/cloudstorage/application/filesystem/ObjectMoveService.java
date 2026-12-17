@@ -25,7 +25,8 @@ public class ObjectMoveService {
             ObjectMoveStatus status = itemService.move(
                     command.userId(),
                     object,
-                    command.destinationFolderId()
+                    command.destinationFolderId(),
+                    command.ipAddress()
             );
             var context = new OperationContext(
                     command.userId(),
