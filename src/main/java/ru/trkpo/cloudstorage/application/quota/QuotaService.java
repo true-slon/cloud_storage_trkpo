@@ -45,6 +45,17 @@ public class QuotaService {
                         .orElseThrow(() -> new IllegalArgumentException("User not found")));
     }
 
+    @Transactional(readOnly = true)
+    public void ensureAvailable(UUID userId, long requestedBytes) {
+        validateBytes(requestedBytes);
+        var user = userRepository.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+        long availableBytes = user.getStorageLimitBytes() - user.getStorageUsedBytes();
+        if (requestedBytes > availableBytes) {
+            throw new StorageQuotaExceededException();
+        }
+    }
+
     @Transactional
     public void addUsedBytes(UUID userId, long bytes) {
         validateBytes(bytes);
