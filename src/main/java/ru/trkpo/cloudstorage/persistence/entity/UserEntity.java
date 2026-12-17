@@ -15,13 +15,13 @@ public class UserEntity {
     @Id
     private UUID id;
 
-    @Column(nullable = false, length = 320)
+    @Column(nullable = false, columnDefinition = "text")
     private String email;
 
     @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
 
-    @Column(name = "display_name", nullable = false, length = 100)
+    @Column(name = "display_name", nullable = false, columnDefinition = "text")
     private String displayName;
 
     @Column(name = "storage_used_bytes", nullable = false)
