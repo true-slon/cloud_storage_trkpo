@@ -5,7 +5,7 @@ interface SearchBarProps {
 
 export default function SearchBar({ value, onChange }: SearchBarProps) {
   return (
-    <div className="search-box" role="search">
+    <div className="search-box">
       <span className="search-icon" aria-hidden="true">⌕</span>
       <input
         type="search"
