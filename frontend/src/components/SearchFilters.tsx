@@ -1,13 +1,19 @@
 import type { FileCategory } from "../api";
 
+export type SearchScope = "all" | "folder";
+
 export interface SearchFiltersProps {
   category: FileCategory | null;
+  scope: SearchScope;
   onCategoryChange: (category: FileCategory | null) => void;
+  onScopeChange: (scope: SearchScope) => void;
 }
 
 export default function SearchFilters({
   category,
-  onCategoryChange
+  scope,
+  onCategoryChange,
+  onScopeChange
 }: SearchFiltersProps) {
   return (
     <div className="search-filters">
@@ -22,6 +28,13 @@ export default function SearchFilters({
           <option value="VIDEO">Видео</option>
           <option value="DOCUMENT">Документы</option>
           <option value="AUDIO">Аудио</option>
+        </select>
+      </label>
+      <label className="search-filter">
+        <span>Область поиска</span>
+        <select value={scope} onChange={(event) => onScopeChange(event.target.value as SearchScope)}>
+          <option value="all">Всё хранилище</option>
+          <option value="folder">Текущая папка</option>
         </select>
       </label>
     </div>

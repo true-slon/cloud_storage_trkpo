@@ -6,12 +6,16 @@ interface SearchResultsProps {
   query: string;
   state: SearchState;
   errorText: string;
+  openingResult: SearchResult | null;
+  onOpenFolder: (result: SearchResult) => void;
 }
 
 export default function SearchResults({
   query,
   state,
-  errorText
+  errorText,
+  openingResult,
+  onOpenFolder
 }: SearchResultsProps) {
   const needle = query.trim();
   const { status, results } = state;
@@ -42,6 +46,15 @@ export default function SearchResults({
             <span className="search-name">
               <span className="file-name">{highlight(result.name, needle)}</span>
               <span className="search-path" title={result.fullPath}>{result.fullPath}</span>
+              <button
+                type="button"
+                className="search-open-folder"
+                aria-label={`Открыть папку для «${result.name}»`}
+                disabled={openingResult !== null}
+                onClick={() => onOpenFolder(result)}
+              >
+                {openingResult === result ? "Открываем…" : "Открыть папку"}
+              </button>
             </span>
           </span>
           <span className="file-type">{result.type === "FOLDER" ? "Папка" : result.mimeType ?? "Файл"}</span>

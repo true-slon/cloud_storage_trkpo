@@ -22,11 +22,12 @@ interface UseSearchOptions extends SearchParameters {
 export default function useSearch({
   query: text,
   category,
+  folderId,
   revision,
   onUnauthorized
 }: UseSearchOptions): SearchState {
   const query = text.trim();
-  const request = useMemo(() => ({ query, category, revision }), [query, category, revision]);
+  const request = useMemo(() => ({ query, category, folderId, revision }), [query, category, folderId, revision]);
   const [settled, setSettled] = useState<{ request: SearchParameters; state: SearchState }>();
   const unauthorizedRef = useRef(onUnauthorized);
   unauthorizedRef.current = onUnauthorized;

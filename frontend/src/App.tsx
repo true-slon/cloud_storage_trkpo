@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, DragEvent, FormEvent, MouseEvent } from "react";
 import {
   ApiError,
@@ -23,10 +23,12 @@ import {
   type FolderListing,
   type MoveConflictResolution,
   type ObjectType,
+  type SearchResult,
   type StorageQuota,
   type UserProfile
 } from "./api";
 import SearchPanel from "./components/SearchPanel";
+import type { SearchScope } from "./components/SearchFilters";
 import SearchResults from "./components/SearchResults";
 import useSearch from "./hooks/useSearch";
 import { formatDateTime, formatSize } from "./utils/format";
@@ -225,13 +227,17 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
   const [view, setView] = useState<"files" | "trash">("files");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchCategory, setSearchCategory] = useState<FileCategory | null>(null);
+  const [searchScope, setSearchScope] = useState<SearchScope>("all");
   const [searchRevision, setSearchRevision] = useState(0);
+  const [openingSearchResult, setOpeningSearchResult] = useState<SearchResult | null>(null);
+  const searchNavigation = useRef<AbortController | null>(null);
   const [previewFile, setPreviewFile] = useState<FileItem | null>(null);
   const currentFolder = breadcrumbs.at(-1) ?? null;
   const searching = Boolean(searchQuery.trim());
   const search = useSearch({
     query: view === "files" ? searchQuery : "",
     category: searchCategory,
+    folderId: searchScope === "folder" ? currentFolder?.id ?? null : null,
     revision: searchRevision,
     onUnauthorized: () => {
       clearSession();
@@ -266,6 +272,8 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => () => searchNavigation.current?.abort(), []);
 
   const quotaPercent = useMemo(
     () => Math.min(100, Math.max(0, quota?.usagePercentage ?? 0)),
@@ -324,8 +332,62 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
   }
 
   function navigateTo(index: number) {
+    cancelSearchNavigation();
     setSelectedObjects([]);
     setBreadcrumbs((current) => current.slice(0, index + 1));
+  }
+
+  function cancelSearchNavigation() {
+    searchNavigation.current?.abort();
+    searchNavigation.current = null;
+    setOpeningSearchResult(null);
+  }
+
+  async function openSearchFolder(result: SearchResult) {
+    if (searchNavigation.current) return;
+
+    const controller = new AbortController();
+    searchNavigation.current = controller;
+    setOpeningSearchResult(result);
+    setNotice(null);
+    try {
+      const path: FolderItem[] = [];
+      if (result.parentFolderId) {
+        const parentPath = result.fullPath.slice(0, result.fullPath.lastIndexOf("/"));
+        let parentId: string | null = null;
+        for (const name of parentPath.split("/").filter(Boolean)) {
+          const { folders } = await getFolderListing(parentId, controller.signal);
+          const folder = folders.find((item) => item.folderName === name);
+          if (!folder) break;
+          path.push(folder);
+          parentId = folder.id;
+        }
+        if (parentId !== result.parentFolderId) {
+          throw new Error("Папка не найдена. Обновите результаты поиска.");
+        }
+      }
+
+      if (controller.signal.aborted) return;
+      if (result.parentFolderId === (currentFolder?.id ?? null)) {
+        void loadData();
+      } else {
+        setLoading(true);
+      }
+      setBreadcrumbs(path);
+      setSelectedObjects([]);
+      setSearchQuery("");
+    } catch (reason) {
+      if (controller.signal.aborted) return;
+      if (reason instanceof ApiError && reason.status === 401) {
+        clearSession();
+        onSignOut();
+      } else {
+        setNotice({ text: messageFor(reason), tone: "error" });
+        setSearchRevision((revision) => revision + 1);
+      }
+    } finally {
+      if (searchNavigation.current === controller) cancelSearchNavigation();
+    }
   }
 
   function selectObject(item: DriveObject, additive: boolean) {
@@ -613,6 +675,7 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
   }
 
   function switchView(next: "files" | "trash") {
+    cancelSearchNavigation();
     setSelectedObjects([]);
     setNotice(null);
     setView(next);
@@ -690,10 +753,7 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
           </div>
 
           <div className="breadcrumb">
-            <button onClick={() => {
-              setSelectedObjects([]);
-              setBreadcrumbs([]);
-            }}>Мои файлы</button>
+            <button onClick={() => navigateTo(-1)}>Мои файлы</button>
             {breadcrumbs.map((folder, index) => (
               <span className="breadcrumb-part" key={folder.id}>
                 <span className="crumb-chevron">/</span>
@@ -728,8 +788,19 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
           <SearchPanel
             query={searchQuery}
             category={searchCategory}
-            onQueryChange={setSearchQuery}
-            onCategoryChange={setSearchCategory}
+            scope={searchScope}
+            onQueryChange={(query) => {
+              cancelSearchNavigation();
+              setSearchQuery(query);
+            }}
+            onCategoryChange={(category) => {
+              cancelSearchNavigation();
+              setSearchCategory(category);
+            }}
+            onScopeChange={(scope) => {
+              cancelSearchNavigation();
+              setSearchScope(scope);
+            }}
           />
 
           <div className="list-heading">
@@ -793,6 +864,8 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
               query={searchQuery}
               state={search}
               errorText={messageFor(search.error)}
+              openingResult={openingSearchResult}
+              onOpenFolder={(result) => void openSearchFolder(result)}
             />
           ) : loading ? (
             <div className="loading-state"><span className="spinner" />Загружаем файлы…</div>

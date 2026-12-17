@@ -209,9 +209,12 @@ export async function getQuota(): Promise<StorageQuota> {
   return request<StorageQuota>("/api/user/storage");
 }
 
-export async function getFolderListing(parentFolderId: string | null): Promise<FolderListing> {
+export async function getFolderListing(
+  parentFolderId: string | null,
+  signal?: AbortSignal
+): Promise<FolderListing> {
   const query = parentFolderId ? `?parentId=${encodeURIComponent(parentFolderId)}` : "";
-  return request<FolderListing>(`/api/folders${query}`);
+  return request<FolderListing>(`/api/folders${query}`, { signal });
 }
 
 export async function createFolder(
@@ -610,6 +613,7 @@ export interface SearchResult {
   category: FileCategory | null;
   name: string;
   fullPath: string;
+  parentFolderId: string | null;
   mimeType: string | null;
   fileSizeBytes: number | null;
   updatedAt: string;
@@ -618,13 +622,15 @@ export interface SearchResult {
 export interface SearchParameters {
   query: string;
   category: FileCategory | null;
+  folderId: string | null;
 }
 
 export function searchObjects(
-  { query, category }: SearchParameters,
+  { query, category, folderId }: SearchParameters,
   signal: AbortSignal
 ): Promise<SearchResult[]> {
   const params = new URLSearchParams({ q: query });
   if (category) params.set("category", category);
+  if (folderId) params.set("folderId", folderId);
   return request<SearchResult[]>(`/api/search?${params}`, { signal });
 }

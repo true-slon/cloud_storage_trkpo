@@ -146,9 +146,22 @@ h1, h2, h3, p { margin-top: 0; }
   font-size: 12px;
 }
 .search-state { padding: 12px; border-radius: 9px; font-size: 13px; }
+.search-row { min-height: 78px; }
 .search-name { display: grid; gap: 3px; min-width: 0; }
 .search-path { overflow: hidden; color: #626878; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .search-name mark { color: inherit; background: #fff0bc; }
+.search-open-folder {
+  justify-self: start;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  color: var(--purple-dark);
+  background: transparent;
+  font-size: 11px;
+  font-weight: 600;
+}
+.search-open-folder:hover:not(:disabled) { text-decoration: underline; }
 .file-table { overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
 .table-head, .file-row { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(100px, .42fr) minmax(90px, .32fr) minmax(110px, .38fr); align-items: center; gap: 16px; padding: 0 19px; }
 .table-head { height: 42px; color: #a1a5b0; background: #fbfbfd; font-size: 10px; font-weight: 600; }
