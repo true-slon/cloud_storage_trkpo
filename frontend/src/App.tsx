@@ -570,7 +570,7 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
           <button className="button button-quiet mobile-signout" onClick={handleSignOut}>Выйти</button>
         </header>
         <section className="content">
-          {view === "trash" ? <TrashPage onRestored={() => void loadData()} /> : (<>
+          {view === "trash" ? <TrashPage onChanged={() => void loadData()} /> : (<>
           <div className="page-heading">
             <div>
               <p className="eyebrow">ВАША БИБЛИОТЕКА</p>
