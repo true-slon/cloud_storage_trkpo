@@ -2,7 +2,6 @@ package ru.trkpo.cloudstorage.application.trash;
 
 import ru.trkpo.cloudstorage.persistence.repository.UserRepository;
 import org.springframework.stereotype.Service;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import ru.trkpo.cloudstorage.application.audit.OperationContext;
 import ru.trkpo.cloudstorage.application.audit.OperationLogService;
@@ -33,7 +32,7 @@ public class TrashHardDeleteService {
     private final FileRepository fileRepository;
     private final FolderRepository folderRepository;
     private final FileFolderLinkRepository fileFolderLinkRepository;
-    private final JdbcTemplate jdbc;
+    private final StorageCleanupQueue storageCleanupQueue;
     private final QuotaService quotaService;
     private final CacheInvalidator cacheInvalidator;
     private final OperationLogService operationLogService;
@@ -46,7 +45,7 @@ public class TrashHardDeleteService {
             FileRepository fileRepository,
             FolderRepository folderRepository,
             FileFolderLinkRepository fileFolderLinkRepository,
-            JdbcTemplate jdbc,
+            StorageCleanupQueue storageCleanupQueue,
             QuotaService quotaService,
             CacheInvalidator cacheInvalidator,
             OperationLogService operationLogService
@@ -56,7 +55,7 @@ public class TrashHardDeleteService {
         this.fileRepository = fileRepository;
         this.folderRepository = folderRepository;
         this.fileFolderLinkRepository = fileFolderLinkRepository;
-        this.jdbc = jdbc;
+        this.storageCleanupQueue = storageCleanupQueue;
         this.quotaService = quotaService;
         this.cacheInvalidator = cacheInvalidator;
         this.operationLogService = operationLogService;
@@ -146,11 +145,7 @@ public class TrashHardDeleteService {
                 .reduce(0L, Math::addExact);
         evictListings(userId, folders, folderRoots, filesById.values());
 
-        for (FileEntity file : filesById.values()) {
-            queueDeletion(file.getStorageObjectKey());
-            queueDeletion("previews/" + file.getId() + ".webp");
-            queueDeletion("previews/" + file.getId() + ".webm");
-        }
+        filesById.values().forEach(storageCleanupQueue::enqueueFileContent);
 
         // Bulk deletes use the database cascades for links, child folders and trash entries.
         // Managed links and folders can otherwise keep references to entities marked for removal.
@@ -163,14 +158,6 @@ public class TrashHardDeleteService {
                 folderIds.size(),
                 releasedBytes
         );
-    }
-
-    private void queueDeletion(String key) {
-        jdbc.update("""
-                INSERT INTO pending_storage_cleanup (object_key, next_attempt_at)
-                VALUES (?, CURRENT_TIMESTAMP)
-                ON CONFLICT (object_key) DO NOTHING
-                """, key);
     }
 
     private static List<FolderEntity> rootFoldersToDelete(

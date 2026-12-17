@@ -48,10 +48,10 @@ public class FilePreviewGenerationService {
         this.cacheInvalidator = cacheInvalidator;
     }
 
-    public void generate(UUID fileId) {
+    public void generate(UUID fileId, String storageKey) {
         FileEntity file = fileRepository.findById(fileId).orElse(null);
-        if (file == null) {
-            LOGGER.warn("Skipping preview generation because file {} no longer exists", fileId);
+        if (file == null || !file.getStorageObjectKey().equals(storageKey)) {
+            LOGGER.info("Skipping preview generation for a superseded version of file {}", fileId);
             return;
         }
 
@@ -62,7 +62,7 @@ public class FilePreviewGenerationService {
         }
 
         Path previewPath = null;
-        String previewKey = "previews/" + fileId + "." + format.extension();
+        String previewKey = PreviewStorageKeys.forFile(file, format.extension());
         try {
             previewPath = Files.createTempFile("cloud-storage-preview-", "." + format.extension());
             try (InputStream source = storagePort.retrieve(file.getStorageObjectKey());
@@ -95,12 +95,14 @@ public class FilePreviewGenerationService {
     }
 
     private void updateStatus(FileEntity file, FilePreviewStatus status, String storageKey) {
-        int updatedRows = fileRepository.updatePreviewStatus(file.getId(), status, storageKey);
+        int updatedRows = fileRepository.updatePreviewStatus(
+                file.getId(), file.getStorageObjectKey(), status, storageKey
+        );
         if (updatedRows == 0) {
             if (storageKey != null) {
                 storagePort.delete(storageKey);
             }
-            LOGGER.info("Skipped preview status update because file {} was removed", file.getId());
+            LOGGER.info("Skipped preview status update for a superseded version of file {}", file.getId());
             return;
         }
         var folderLinks = fileFolderLinkRepository.findByFile_Id(file.getId());

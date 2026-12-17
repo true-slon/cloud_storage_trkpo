@@ -144,4 +144,14 @@ public class FileEntity {
         deleted = false;
         updatedAt = now;
     }
+
+    public void replaceContent(String mimeType, long sizeBytes, String storageObjectKey, Instant now) {
+        this.mimeType = mimeType;
+        this.sizeBytes = sizeBytes;
+        this.storageObjectKey = storageObjectKey;
+        checksumSha256 = null;
+        previewStatus = FilePreviewStatus.PENDING;
+        previewStorageKey = null;
+        updatedAt = now;
+    }
 }
