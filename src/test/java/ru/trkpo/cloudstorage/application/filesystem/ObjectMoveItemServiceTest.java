@@ -2,8 +2,13 @@ package ru.trkpo.cloudstorage.application.filesystem;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import ru.trkpo.cloudstorage.application.cache.CacheInvalidator;
 import ru.trkpo.cloudstorage.application.port.ClockPort;
+import ru.trkpo.cloudstorage.application.trash.MoveToTrashCommand;
+import ru.trkpo.cloudstorage.application.trash.MoveToTrashResult;
+import ru.trkpo.cloudstorage.application.trash.TrashError;
+import ru.trkpo.cloudstorage.application.trash.TrashException;
 import ru.trkpo.cloudstorage.application.trash.TrashService;
 import ru.trkpo.cloudstorage.persistence.entity.FileFolderLinkEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FileFolderLinkId;
@@ -23,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -210,6 +216,189 @@ class ObjectMoveItemServiceTest {
         verify(linkRepository, never()).saveAndFlush(any(FileFolderLinkEntity.class));
         verify(fileRepository, never()).saveAndFlush(any());
         verifyNoInteractions(cacheInvalidator);
+    }
+
+    @Test
+    void replaceSendsConflictingFileToTrashBeforeMovingTheFile() {
+        UUID fileId = UUID.randomUUID();
+        UUID conflictingFileId = UUID.randomUUID();
+        FolderEntity source = folder(UUID.randomUUID(), null, "source", "/source");
+        FileEntity file = fileEntity(fileId, "report.pdf");
+        FileFolderLinkEntity sourceLink = link(fileId, source.getId(), file, source);
+        when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
+        when(linkRepository.findByFile_Id(fileId)).thenReturn(List.of(sourceLink));
+        when(fileRepository.findIdsInFolderWithNameExcludingFile(
+                userId, destinationId, "report.pdf", fileId
+        )).thenReturn(List.of(conflictingFileId));
+        when(trashService.moveToTrash(any())).thenReturn(new MoveToTrashResult(1));
+        when(clock.now()).thenReturn(Instant.parse("2026-01-02T03:04:05Z"));
+
+        ObjectMoveStatus status = service.move(
+                userId,
+                new ObjectReference(MoveObjectType.FILE, fileId, MoveConflictResolution.REPLACE, null),
+                destinationId,
+                IP_ADDRESS
+        );
+
+        assertEquals(ObjectMoveStatus.MOVED, status);
+        InOrder order = inOrder(trashService, linkRepository);
+        order.verify(trashService).moveToTrash(
+                new MoveToTrashCommand(userId, List.of(conflictingFileId), List.of(), IP_ADDRESS)
+        );
+        order.verify(linkRepository).deleteAll(List.of(sourceLink));
+        order.verify(linkRepository).saveAndFlush(any(FileFolderLinkEntity.class));
+        assertEquals("report.pdf", file.getName());
+    }
+
+    @Test
+    void replaceSendsConflictingFolderToTrashWhenMovingAFile() {
+        UUID fileId = UUID.randomUUID();
+        UUID conflictingFolderId = UUID.randomUUID();
+        FolderEntity source = folder(UUID.randomUUID(), null, "source", "/source");
+        FolderEntity conflictingFolder = folder(conflictingFolderId, destination, "report.pdf", "/target/report.pdf");
+        FileEntity file = fileEntity(fileId, "report.pdf");
+        FileFolderLinkEntity sourceLink = link(fileId, source.getId(), file, source);
+        when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
+        when(linkRepository.findByFile_Id(fileId)).thenReturn(List.of(sourceLink));
+        when(folderRepository.findSiblingsNamed(userId, destinationId, "report.pdf"))
+                .thenReturn(List.of(conflictingFolder));
+        when(clock.now()).thenReturn(Instant.parse("2026-01-02T03:04:05Z"));
+
+        ObjectMoveStatus status = service.move(
+                userId,
+                new ObjectReference(MoveObjectType.FILE, fileId, MoveConflictResolution.REPLACE, null),
+                destinationId,
+                IP_ADDRESS
+        );
+
+        assertEquals(ObjectMoveStatus.MOVED, status);
+        verify(trashService).moveToTrash(
+                new MoveToTrashCommand(userId, List.of(), List.of(conflictingFolderId), IP_ADDRESS)
+        );
+        verify(linkRepository).saveAndFlush(any(FileFolderLinkEntity.class));
+    }
+
+    @Test
+    void replaceWithoutConflictBehavesLikeOrdinaryMove() {
+        UUID fileId = UUID.randomUUID();
+        FolderEntity source = folder(UUID.randomUUID(), null, "source", "/source");
+        FileEntity file = fileEntity(fileId, "report.pdf");
+        FileFolderLinkEntity sourceLink = link(fileId, source.getId(), file, source);
+        when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
+        when(linkRepository.findByFile_Id(fileId)).thenReturn(List.of(sourceLink));
+        when(clock.now()).thenReturn(Instant.parse("2026-01-02T03:04:05Z"));
+
+        ObjectMoveStatus status = service.move(
+                userId,
+                new ObjectReference(MoveObjectType.FILE, fileId, MoveConflictResolution.REPLACE, null),
+                destinationId,
+                IP_ADDRESS
+        );
+
+        assertEquals(ObjectMoveStatus.MOVED, status);
+        verifyNoInteractions(trashService);
+        verify(linkRepository).deleteAll(List.of(sourceLink));
+        verify(linkRepository).saveAndFlush(any(FileFolderLinkEntity.class));
+    }
+
+    @Test
+    void replaceSendsConflictingFolderAndFileToTrashWhenMovingAFolder() {
+        UUID folderId = UUID.randomUUID();
+        UUID conflictingFolderId = UUID.randomUUID();
+        UUID conflictingFileId = UUID.randomUUID();
+        FolderEntity source = folder(folderId, null, "reports", "/reports");
+        FolderEntity conflictingFolder = folder(conflictingFolderId, destination, "reports", "/target/reports");
+        when(folderRepository.findByIdAndOwner_Id(folderId, userId)).thenReturn(Optional.of(source));
+        when(folderRepository.findSiblingsNamedExcludingFolder(userId, destinationId, "reports", folderId))
+                .thenReturn(List.of(conflictingFolder));
+        when(fileRepository.findIdsInFolderWithName(userId, destinationId, "reports"))
+                .thenReturn(List.of(conflictingFileId));
+        when(clock.now()).thenReturn(Instant.parse("2026-02-03T04:05:06Z"));
+
+        ObjectMoveStatus status = service.move(
+                userId,
+                new ObjectReference(MoveObjectType.FOLDER, folderId, MoveConflictResolution.REPLACE, null),
+                destinationId,
+                IP_ADDRESS
+        );
+
+        assertEquals(ObjectMoveStatus.MOVED, status);
+        InOrder order = inOrder(trashService, folderRepository);
+        order.verify(trashService).moveToTrash(new MoveToTrashCommand(
+                userId, List.of(conflictingFileId), List.of(conflictingFolderId), IP_ADDRESS
+        ));
+        order.verify(folderRepository).saveAllAndFlush(any());
+        assertEquals("/target/reports", source.getFullPath());
+        assertEquals(destination, source.getParent());
+    }
+
+    @Test
+    void replaceKeepsConflictWhenTheReplacedFolderContainsTheMovedFolder() {
+        UUID folderId = UUID.randomUUID();
+        FolderEntity outer = folder(UUID.randomUUID(), destination, "docs", "/target/docs");
+        FolderEntity inner = folder(folderId, outer, "docs", "/target/docs/docs");
+        when(folderRepository.findByIdAndOwner_Id(folderId, userId)).thenReturn(Optional.of(inner));
+        when(folderRepository.findSiblingsNamedExcludingFolder(userId, destinationId, "docs", folderId))
+                .thenReturn(List.of(outer));
+
+        ObjectMoveStatus status = service.move(
+                userId,
+                new ObjectReference(MoveObjectType.FOLDER, folderId, MoveConflictResolution.REPLACE, null),
+                destinationId,
+                IP_ADDRESS
+        );
+
+        assertEquals(ObjectMoveStatus.CONFLICT, status);
+        verifyNoInteractions(trashService);
+        verify(folderRepository, never()).saveAllAndFlush(any());
+        verifyNoInteractions(cacheInvalidator);
+    }
+
+    @Test
+    void replaceMapsTrashFailureToMoveError() {
+        UUID fileId = UUID.randomUUID();
+        FolderEntity source = folder(UUID.randomUUID(), null, "source", "/source");
+        FileEntity file = fileEntity(fileId, "report.pdf");
+        FileFolderLinkEntity sourceLink = link(fileId, source.getId(), file, source);
+        when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
+        when(linkRepository.findByFile_Id(fileId)).thenReturn(List.of(sourceLink));
+        when(fileRepository.findIdsInFolderWithNameExcludingFile(
+                userId, destinationId, "report.pdf", fileId
+        )).thenReturn(List.of(UUID.randomUUID()));
+        when(trashService.moveToTrash(any())).thenThrow(new TrashException(TrashError.FILE_NOT_FOUND));
+
+        ObjectMoveException exception = assertThrows(ObjectMoveException.class, () -> service.move(
+                userId,
+                new ObjectReference(MoveObjectType.FILE, fileId, MoveConflictResolution.REPLACE, null),
+                destinationId,
+                IP_ADDRESS
+        ));
+
+        assertEquals(ObjectMoveError.OBJECT_NOT_FOUND, exception.getError());
+        verify(linkRepository, never()).saveAndFlush(any(FileFolderLinkEntity.class));
+    }
+
+    @Test
+    void doesNotTouchTrashForPlainConflictOrRename() {
+        UUID fileId = UUID.randomUUID();
+        FolderEntity source = folder(UUID.randomUUID(), null, "source", "/source");
+        FileEntity file = fileEntity(fileId, "report.pdf");
+        FileFolderLinkEntity sourceLink = link(fileId, source.getId(), file, source);
+        when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
+        when(linkRepository.findByFile_Id(fileId)).thenReturn(List.of(sourceLink));
+        when(fileRepository.existsInFolderWithNameExcludingFile(
+                userId, destinationId, "report.pdf", fileId
+        )).thenReturn(true);
+
+        ObjectMoveStatus status = service.move(
+                userId,
+                new ObjectReference(MoveObjectType.FILE, fileId),
+                destinationId,
+                IP_ADDRESS
+        );
+
+        assertEquals(ObjectMoveStatus.CONFLICT, status);
+        verifyNoInteractions(trashService);
     }
 
     @Test
@@ -456,6 +645,15 @@ class ObjectMoveItemServiceTest {
 
         assertEquals(ObjectMoveError.CANNOT_MOVE_TO_SELF_OR_DESCENDANT, exception.getError());
         verify(folderRepository, never()).saveAllAndFlush(any());
+    }
+
+    private FileEntity fileEntity(UUID fileId, String name) {
+        UserEntity owner = mock(UserEntity.class);
+        when(owner.getId()).thenReturn(userId);
+        return new FileEntity(
+                fileId, owner, name, "application/pdf", 10, null, "files/" + fileId,
+                false, Instant.parse("2025-01-01T00:00:00Z"), Instant.parse("2025-01-01T00:00:00Z")
+        );
     }
 
     private static FileFolderLinkEntity link(
