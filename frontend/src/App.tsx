@@ -471,10 +471,12 @@ function formatQuota(bytes: number): string {
 
 function formatDate(value: string): string {
   return new Intl.DateTimeFormat("ru-RU", {
-    day: "numeric",
-    month: "short",
-    year: "numeric"
-  }).format(new Date(value));
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit"
+  }).format(new Date(value)).replace(", ", " ");
 }
 
 export default App;
