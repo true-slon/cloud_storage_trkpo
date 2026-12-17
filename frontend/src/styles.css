@@ -259,3 +259,7 @@ h1, h2, h3, p { margin-top: 0; }
   .file-size { text-align: right; }
   .auth-card { padding: 31px 25px 26px; }
 }
+
+.trash-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.trash-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.trash-table th, .trash-table td { padding: 12px 14px; text-align: left; border-bottom: 1px solid #f0f1f5; overflow-wrap: anywhere; }

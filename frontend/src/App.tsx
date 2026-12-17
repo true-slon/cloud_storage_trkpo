@@ -12,6 +12,7 @@ import {
   login,
   logout,
   moveObjects,
+  moveToTrash,
   register,
   resumeSession,
   uploadFiles,
@@ -26,6 +27,8 @@ import {
 import useObjectActions from "./hooks/useObjectActions";
 import FolderPickerDialog from "./components/FolderPickerDialog";
 import MoveConflictDialog from "./components/MoveConflictDialog";
+import DeleteDialog from "./components/DeleteDialog";
+import TrashPage from "./components/TrashPage";
 import { toObjectRef } from "./utils/objectModel";
 
 type AuthMode = "login" | "register";
@@ -169,7 +172,9 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
   const [selectedObjects, setSelectedObjects] = useState<DriveObject[]>([]);
   const [showMoveDialog, setShowMoveDialog] = useState(false);
   const [showCopyDialog, setShowCopyDialog] = useState(false);
+  const [deleteTargets, setDeleteTargets] = useState<DriveObject[]>([]);
   const [moveConflictFlow, setMoveConflictFlow] = useState<MoveConflictFlow | null>(null);
+  const [view, setView] = useState<"files" | "trash">("files");
   const currentFolder = breadcrumbs.at(-1) ?? null;
   const activeMoveConflict = moveConflictFlow?.conflicts[0] ?? null;
 
@@ -284,6 +289,36 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
     }
     setShowMoveDialog(false);
     setShowCopyDialog(true);
+  }
+
+  function openDeleteDialog(item?: DriveObject) {
+    const inSelection = !item
+      || selectedObjects.some((selected) => objectKey(selected) === objectKey(item));
+    const targets = inSelection ? selectedObjects : [item];
+    setSelectedObjects(targets);
+    setDeleteTargets(targets);
+  }
+
+  async function confirmDelete() {
+    const targets = deleteTargets;
+    setDeleteTargets([]);
+    setBusy(true);
+    setNotice(null);
+    try {
+      await moveToTrash(targets.map((item) => toObjectRef(item)));
+      setSelectedObjects([]);
+      setNotice({
+        text: targets.length === 1
+          ? "Объект перемещён в корзину"
+          : `Перемещено в корзину объектов: ${targets.length}`,
+        tone: "success"
+      });
+      await loadData();
+    } catch (reason) {
+      setNotice({ text: messageFor(reason), tone: "error" });
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function moveToFolder(items: DriveObject[], targetFolderId: string | null) {
@@ -480,12 +515,29 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
     if (draggedObjects.length) void moveToFolder(draggedObjects, folder.id);
   }
 
+  function switchView(next: "files" | "trash") {
+    setSelectedObjects([]);
+    setNotice(null);
+    setView(next);
+  }
+
   return (
     <div className="drive-shell">
       <aside className="sidebar">
         <div className="brand"><span className="brand-mark">☁</span><span>облако</span></div>
         <div className="side-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
-        <button className="nav-item nav-active"><span className="nav-icon">▦</span>Мои файлы</button>
+        <button
+          className={`nav-item ${view === "files" ? "nav-active" : ""}`}
+          onClick={() => switchView("files")}
+        >
+          <span className="nav-icon">▦</span>Мои файлы
+        </button>
+        <button
+          className={`nav-item ${view === "trash" ? "nav-active" : ""}`}
+          onClick={() => switchView("trash")}
+        >
+          <span className="nav-icon">🗑</span>Корзина
+        </button>
         <div className="sidebar-spacer" />
         <div className="quota-card">
           <div className="quota-heading"><span>Хранилище</span><span>◫</span></div>
@@ -509,9 +561,16 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
         <header className="topbar">
           <div className="mobile-brand"><span className="brand-mark">☁</span> облако</div>
           <div className="topbar-caption">Личное пространство</div>
+          <button
+            className="button button-quiet mobile-signout"
+            onClick={() => switchView(view === "files" ? "trash" : "files")}
+          >
+            {view === "files" ? "Корзина" : "Мои файлы"}
+          </button>
           <button className="button button-quiet mobile-signout" onClick={handleSignOut}>Выйти</button>
         </header>
         <section className="content">
+          {view === "trash" ? <TrashPage onChanged={() => void loadData()} /> : (<>
           <div className="page-heading">
             <div>
               <p className="eyebrow">ВАША БИБЛИОТЕКА</p>
@@ -592,6 +651,14 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
                   </button>
                   <button
                     type="button"
+                    className="button button-secondary"
+                    disabled={busy}
+                    onClick={() => openDeleteDialog()}
+                  >
+                    Удалить
+                  </button>
+                  <button
+                    type="button"
                     className="button button-quiet"
                     onClick={() => setSelectedObjects([])}
                   >
@@ -627,6 +694,7 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
                   }}
                   onMove={() => openMoveDialog(folder)}
                   onCopy={() => openCopyDialog(folder)}
+                  onDelete={() => openDeleteDialog(folder)}
                   onDragStart={startDragging}
                   onDrop={dropOnFolder}
                   onChanged={() => void loadData()}
@@ -640,6 +708,7 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
                   onSelect={(additive) => selectObject(file, additive)}
                   onMove={() => openMoveDialog(file)}
                   onCopy={() => openCopyDialog(file)}
+                  onDelete={() => openDeleteDialog(file)}
                   onDragStart={startDragging}
                   onChanged={() => void loadData()}
                 />
@@ -660,6 +729,16 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
               onSelect={(targetFolderId) => void copyToFolder(selectedObjects, targetFolderId)}
             />
           )}
+          {!!deleteTargets.length && (
+            <DeleteDialog
+              count={deleteTargets.length}
+              name={"folderName" in deleteTargets[0]
+                ? deleteTargets[0].folderName
+                : deleteTargets[0].fileName}
+              onCancel={() => setDeleteTargets([])}
+              onConfirm={() => void confirmDelete()}
+            />
+          )}
           {moveConflictFlow && activeMoveConflict && (
             <MoveConflictDialog
               key={objectKey(activeMoveConflict)}
@@ -672,6 +751,8 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
               onCancel={cancelMoveConflicts}
             />
           )}
+
+          </>)}
 
           <footer className="page-footer">
             <span>Cloud Storage · локальная версия</span>
@@ -690,6 +771,7 @@ function FolderRow({
   onOpen,
   onMove,
   onCopy,
+  onDelete,
   onDragStart,
   onDrop,
   onChanged
@@ -700,11 +782,12 @@ function FolderRow({
   onOpen: () => void;
   onMove: () => void;
   onCopy: () => void;
+  onDelete: () => void;
   onDragStart: (event: DragEvent<HTMLDivElement>, item: DriveObject) => void;
   onDrop: (event: DragEvent<HTMLDivElement>, folder: FolderItem) => void;
   onChanged: () => void;
 }) {
-  const { onContextMenu, overlays } = useObjectActions(folder, { onChanged, onMove, onCopy });
+  const { onContextMenu, overlays } = useObjectActions(folder, { onChanged, onMove, onCopy, onDelete });
   return (
     <div
       className={`file-row folder-row${selected ? " is-selected" : ""}`}
@@ -748,6 +831,7 @@ function FileRow({
   onSelect,
   onMove,
   onCopy,
+  onDelete,
   onDragStart,
   onChanged
 }: {
@@ -756,10 +840,11 @@ function FileRow({
   onSelect: (additive: boolean) => void;
   onMove: () => void;
   onCopy: () => void;
+  onDelete: () => void;
   onDragStart: (event: DragEvent<HTMLDivElement>, item: DriveObject) => void;
   onChanged: () => void;
 }) {
-  const { onContextMenu, overlays } = useObjectActions(file, { onChanged, onMove, onCopy });
+  const { onContextMenu, overlays } = useObjectActions(file, { onChanged, onMove, onCopy, onDelete });
   const extension = file.fileExtension ? `.${file.fileExtension}` : "";
   const icon = file.mimeType.startsWith("image/") ? "▧" : file.mimeType.startsWith("video/") ? "▷" : "▤";
   return (
