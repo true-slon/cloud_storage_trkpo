@@ -87,6 +87,19 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    environment:
+      VITE_BACKEND_TARGET: http://app:8080
+    ports:
+      - "${UI_PORT:-5173}:5173"
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
   nginx:
     image: nginx:1.29-alpine
     ports:

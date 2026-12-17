@@ -7,6 +7,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 import ru.trkpo.cloudstorage.persistence.entity.FolderEntity;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -38,9 +39,16 @@ public interface FolderRepository extends JpaRepository<FolderEntity, UUID> {
             UUID parentId
     );
 
+    List<FolderEntity> findByOwner_IdAndDeletedFalseAndNameContainingIgnoreCaseOrderByNameAsc(
+            UUID ownerId,
+            String name
+    );
+
     Optional<FolderEntity> findByIdAndOwner_Id(UUID id, UUID ownerId);
 
     List<FolderEntity> findByIdInAndOwner_IdAndDeletedFalse(List<UUID> ids, UUID ownerId);
+
+    List<FolderEntity> findByIdIn(Collection<UUID> ids);
 
     @Query(value = """
             WITH RECURSIVE folder_tree(id) AS (
@@ -59,6 +67,25 @@ public interface FolderRepository extends JpaRepository<FolderEntity, UUID> {
             SELECT id FROM folder_tree
             """, nativeQuery = true)
     List<UUID> findActiveSubtreeIds(
+            @Param("ownerId") UUID ownerId,
+            @Param("rootId") UUID rootId
+    );
+
+    @Query(value = """
+            WITH RECURSIVE folder_tree(id) AS (
+                SELECT id
+                FROM folders
+                WHERE id = :rootId
+                  AND owner_user_id = :ownerId
+                UNION ALL
+                SELECT child.id
+                FROM folders child
+                JOIN folder_tree parent ON child.parent_folder_id = parent.id
+                WHERE child.owner_user_id = :ownerId
+            )
+            SELECT id FROM folder_tree
+            """, nativeQuery = true)
+    List<UUID> findSubtreeIds(
             @Param("ownerId") UUID ownerId,
             @Param("rootId") UUID rootId
     );
@@ -90,7 +117,6 @@ public interface FolderRepository extends JpaRepository<FolderEntity, UUID> {
             @Param("length") int length
     );
 
-    List<FolderEntity> findByOwner_IdAndFullPathStartingWith(UUID ownerId, String prefix);
 
     @Modifying(flushAutomatically = true)
     @Query("""

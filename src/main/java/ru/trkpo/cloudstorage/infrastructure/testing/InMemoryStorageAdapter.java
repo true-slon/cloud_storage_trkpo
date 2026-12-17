@@ -2,6 +2,7 @@ package ru.trkpo.cloudstorage.infrastructure.testing;
 
 import ru.trkpo.cloudstorage.application.port.StoragePort;
 import ru.trkpo.cloudstorage.application.port.StoragePortException;
+import ru.trkpo.cloudstorage.infrastructure.storage.ActiveStorageReadRegistry;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -13,6 +14,7 @@ import java.util.concurrent.ConcurrentMap;
 public class InMemoryStorageAdapter implements StoragePort {
 
     private final ConcurrentMap<String, StoredObject> objects = new ConcurrentHashMap<>();
+    private final ActiveStorageReadRegistry readRegistry = new ActiveStorageReadRegistry();
 
     @Override
     public void store(String key, InputStream content, long contentLength, String contentType) {
@@ -39,17 +41,51 @@ public class InMemoryStorageAdapter implements StoragePort {
     @Override
     public InputStream retrieve(String key) {
         requireKey(key);
+        return readRegistry.open(key, () -> {
+            StoredObject storedObject = objects.get(key);
+            if (storedObject == null) {
+                throw new StoragePortException("Object '" + key + "' does not exist");
+            }
+            return new ByteArrayInputStream(storedObject.content());
+        });
+    }
+
+    @Override
+    public InputStream retrieveRange(String key, long offset, long length) {
+        requireKey(key);
+        return readRegistry.open(key, () -> openRange(key, offset, length));
+    }
+
+    private InputStream openRange(String key, long offset, long length) {
         StoredObject storedObject = objects.get(key);
         if (storedObject == null) {
             throw new StoragePortException("Object '" + key + "' does not exist");
         }
-        return new ByteArrayInputStream(storedObject.content());
+        byte[] content = storedObject.content();
+        if (offset < 0 || length < 1 || offset > content.length || length > content.length - offset) {
+            throw new IllegalArgumentException("Requested range is outside the object");
+        }
+        return new ByteArrayInputStream(
+                content,
+                Math.toIntExact(offset),
+                Math.toIntExact(length)
+        );
+    }
+
+    @Override
+    public long size(String key) {
+        requireKey(key);
+        StoredObject storedObject = objects.get(key);
+        if (storedObject == null) {
+            throw new StoragePortException("Object '" + key + "' does not exist");
+        }
+        return storedObject.content().length;
     }
 
     @Override
     public void delete(String key) {
         requireKey(key);
-        objects.remove(key);
+        readRegistry.deleteWhenIdle(key, () -> objects.remove(key));
     }
 
     @Override

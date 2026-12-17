@@ -14,6 +14,7 @@ import java.util.UUID;
 public interface FileFolderLinkRepository extends JpaRepository<FileFolderLinkEntity, FileFolderLinkId> {
 
     @EntityGraph(attributePaths = "folder")
+    List<FileFolderLinkEntity> findByFile_IdIn(List<UUID> fileIds);
     List<FileFolderLinkEntity> findByFile_Id(UUID fileId);
 
     @Query("""
@@ -27,4 +28,17 @@ public interface FileFolderLinkRepository extends JpaRepository<FileFolderLinkEn
             @Param("ownerId") UUID ownerId,
             @Param("folderIds") List<UUID> folderIds
     );
+
+    @Query("""
+            SELECT DISTINCT link.file
+            FROM FileFolderLinkEntity link
+            WHERE link.folder.id IN :folderIds
+              AND link.file.owner.id = :ownerId
+            """)
+    List<FileEntity> findFilesInFolders(
+            @Param("ownerId") UUID ownerId,
+            @Param("folderIds") List<UUID> folderIds
+    );
+
+    void deleteByFile_Id(UUID fileId);
 }

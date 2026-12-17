@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
+import ru.trkpo.cloudstorage.persistence.entity.FilePreviewStatus;
 
 import java.util.Collection;
 import java.util.List;
@@ -62,12 +63,30 @@ public interface FileRepository extends JpaRepository<FileEntity, UUID> {
             @Param("folderId") UUID folderId
     );
 
+    List<FileEntity> findByOwner_IdAndDeletedFalseAndNameContainingIgnoreCaseOrderByNameAsc(
+            UUID ownerId,
+            String name
+    );
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT f FROM FileEntity f WHERE f.id IN :fileIds ORDER BY f.id")
     List<FileEntity> findByIdIn(@Param("fileIds") Collection<UUID> fileIds);
 
     @Modifying
     @Transactional
+    @Query("""
+            UPDATE FileEntity f
+            SET f.previewStatus = :status, f.previewStorageKey = :storageKey
+            WHERE f.id = :fileId
+            """)
+    int updatePreviewStatus(
+            @Param("fileId") UUID fileId,
+            @Param("status") FilePreviewStatus status,
+            @Param("storageKey") String storageKey
+    );
+
+    Optional<FileEntity> findByIdAndOwner_IdAndDeletedFalse(UUID fileId, UUID ownerId);
+
+    @Modifying
     @Query("""
             UPDATE FileEntity f
             SET f.deleted = true

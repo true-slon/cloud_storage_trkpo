@@ -9,6 +9,11 @@ public class TrashException extends RuntimeException {
         this.error = error;
     }
 
+    public TrashException(TrashError error, Throwable cause) {
+        super(error.detail(), cause);
+        this.error = error;
+    }
+
     public TrashError getError() {
         return error;
     }
