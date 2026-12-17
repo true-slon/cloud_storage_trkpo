@@ -113,7 +113,13 @@ public class FileEntity {
         return updatedAt;
     }
 
-    public void markModified(Instant modifiedAt) {
-        this.updatedAt = modifiedAt;
-    }
+  public void markModified(Instant modifiedAt) { 
+      this.updatedAt = modifiedAt; 
+  } 
+ 
+  public void rename(String name, Instant updatedAt) { 
+      this.name = name; 
+      this.updatedAt = updatedAt; 
+  }
+
 }
