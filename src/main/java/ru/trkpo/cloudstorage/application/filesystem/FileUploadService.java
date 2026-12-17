@@ -22,6 +22,7 @@ import ru.trkpo.cloudstorage.persistence.repository.FileRepository;
 import ru.trkpo.cloudstorage.persistence.repository.FolderRepository;
 import ru.trkpo.cloudstorage.persistence.repository.UserRepository;
 
+import java.io.IOException;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -91,8 +92,10 @@ public class FileUploadService {
         UUID fileId = idGenerator.nextId();
         String storageKey = "files/" + fileId;
         String mimeType = normalizeContentType(command.contentType());
-        try {
-            storagePort.store(storageKey, command.content(), command.sizeBytes(), mimeType);
+        try (var content = command.content().open()) {
+            storagePort.store(storageKey, content, command.sizeBytes(), mimeType);
+        } catch (IOException exception) {
+            throw new UploadException(UploadError.FILE_READ_FAILED, exception);
         } catch (StoragePortException exception) {
             throw new UploadException(UploadError.STORAGE_UNAVAILABLE, exception);
         }

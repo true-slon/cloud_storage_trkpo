@@ -8,6 +8,13 @@ public enum UploadError {
             HttpStatus.PAYLOAD_TOO_LARGE,
             "Размер файла превышает 4 ГБ"
     ),
+    NO_FILES("NO_FILES", HttpStatus.BAD_REQUEST, "Не выбраны файлы"),
+    BATCH_TOO_LARGE(
+            "BATCH_TOO_LARGE",
+            HttpStatus.PAYLOAD_TOO_LARGE,
+            "Суммарный размер файлов превышает допустимый лимит"
+    ),
+    INVALID_BATCH("INVALID_BATCH", HttpStatus.BAD_REQUEST, "Некорректный набор файлов"),
     NAME_EMPTY("NAME_EMPTY", HttpStatus.BAD_REQUEST, "Название файла не может быть пустым"),
     NAME_TOO_LONG(
             "NAME_TOO_LONG",
