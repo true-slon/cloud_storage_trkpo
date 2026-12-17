@@ -293,10 +293,45 @@ public class TrashRecoveryService {
         cacheInvalidator.evictAfterCommit(FolderService.cacheKey(userId, parentId));
     }
 
-    private static TrashItemResponse toResponse(TrashEntryEntity entry, java.time.Instant now) {
+    private long folderTrashSize(TrashEntryEntity entry) {
+        UUID ownerId = entry.getOwner().getId();
+        UUID rootId = entry.getFolder().getId();
+        List<UUID> subtree = folderRepository.findSubtreeIds(ownerId, rootId);
+        if (subtree.isEmpty()) {
+            return 0;
+        }
+        Set<UUID> separateFolders = new HashSet<>();
+        trashEntryRepository.findByFolder_IdIn(subtree).forEach(item -> {
+            UUID id = item.getFolder().getId();
+            if (!id.equals(rootId)) {
+                separateFolders.add(id);
+            }
+        });
+        List<UUID> included = folderRepository.findByIdIn(subtree).stream()
+                .filter(folder -> !hasTrashedAncestorOrSelf(folder, separateFolders))
+                .map(FolderEntity::getId)
+                .toList();
+        if (included.isEmpty()) {
+            return 0;
+        }
+        List<FileEntity> files = fileFolderLinkRepository.findFilesInFolders(ownerId, included);
+        if (files.isEmpty()) {
+            return 0;
+        }
+        Set<UUID> separateFiles = new HashSet<>();
+        trashEntryRepository.findByFile_IdIn(files.stream().map(FileEntity::getId).toList())
+                .forEach(item -> separateFiles.add(item.getFile().getId()));
+        return files.stream()
+                .filter(FileEntity::isDeleted)
+                .filter(file -> !separateFiles.contains(file.getId()))
+                .mapToLong(FileEntity::getSizeBytes)
+                .sum();
+    }
+
+    private TrashItemResponse toResponse(TrashEntryEntity entry, java.time.Instant now) {
         boolean file = entry.getFile() != null;
         String name = file ? entry.getFile().getName() : entry.getFolder().getName();
-        long size = file ? entry.getFile().getSizeBytes() : entry.getFolder().getTotalSizeBytes();
+        long size = file ? entry.getFile().getSizeBytes() : folderTrashSize(entry);
         long secondsLeft = Duration.between(now, entry.getAutoDeleteAt()).getSeconds();
         long daysLeft = secondsLeft <= 0 ? 0 : (secondsLeft + 86_399) / 86_400;
         return new TrashItemResponse(
