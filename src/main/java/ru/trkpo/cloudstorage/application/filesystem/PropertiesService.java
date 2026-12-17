@@ -69,6 +69,7 @@ public class PropertiesService {
     @Transactional(readOnly = true)
     public PropertiesDTOs.ObjectProperties folderProperties(UUID userId, UUID folderId) {
         FolderEntity folder = folderRepository.findById(folderId)
+                .filter(candidate -> !candidate.isDeleted())
                 .orElseThrow(() -> new FolderException(FolderError.OBJECT_NOT_FOUND));
         if (!folder.getOwner().getId().equals(userId)) {
             throw new FolderException(FolderError.ACCESS_DENIED);
