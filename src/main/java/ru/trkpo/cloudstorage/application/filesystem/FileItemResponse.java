@@ -35,7 +35,7 @@ public record FileItemResponse(
                 file.getMimeType(),
                 file.getSizeBytes(),
                 categoryFor(file.getMimeType()),
-                "PENDING",
+                file.getPreviewStatus().name(),
                 parentFolderId,
                 appendPath(parentPath, fullName),
                 file.getCreatedAt(),
@@ -44,16 +44,7 @@ public record FileItemResponse(
     }
 
     private static String categoryFor(String mimeType) {
-        if (mimeType.startsWith("image/")) {
-            return "IMAGE";
-        }
-        if (mimeType.startsWith("video/")) {
-            return "VIDEO";
-        }
-        if (mimeType.startsWith("audio/")) {
-            return "AUDIO";
-        }
-        return "DOCUMENT";
+        return FileCategory.fromMimeType(mimeType).name();
     }
 
     private static String appendPath(String parentPath, String name) {
