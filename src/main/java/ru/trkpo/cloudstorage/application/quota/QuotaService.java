@@ -2,8 +2,7 @@ package ru.trkpo.cloudstorage.application.quota;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
+import ru.trkpo.cloudstorage.application.cache.CacheInvalidator;
 import ru.trkpo.cloudstorage.application.port.CachePort;
 import ru.trkpo.cloudstorage.persistence.repository.UserRepository;
 
@@ -17,10 +16,16 @@ public class QuotaService {
 
     private final UserRepository userRepository;
     private final CachePort cachePort;
+    private final CacheInvalidator cacheInvalidator;
 
-    public QuotaService(UserRepository userRepository, CachePort cachePort) {
+    public QuotaService(
+            UserRepository userRepository,
+            CachePort cachePort,
+            CacheInvalidator cacheInvalidator
+    ) {
         this.userRepository = userRepository;
         this.cachePort = cachePort;
+        this.cacheInvalidator = cacheInvalidator;
     }
 
     @Transactional(readOnly = true)
@@ -53,7 +58,7 @@ public class QuotaService {
             }
             throw new StorageQuotaExceededException();
         }
-        evictAfterCommit(userId);
+        cacheInvalidator.evictAfterCommit(cacheKey(userId));
     }
 
     @Transactional
@@ -69,21 +74,7 @@ public class QuotaService {
             }
             throw new IllegalStateException("Storage usage cannot become negative");
         }
-        evictAfterCommit(userId);
-    }
-
-    private void evictAfterCommit(UUID userId) {
-        String key = cacheKey(userId);
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    cachePort.evict(key);
-                }
-            });
-        } else {
-            cachePort.evict(key);
-        }
+        cacheInvalidator.evictAfterCommit(cacheKey(userId));
     }
 
     private static String cacheKey(UUID userId) {
