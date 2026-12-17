@@ -76,7 +76,7 @@ public class TrashRecoveryService {
 
     @Transactional
     public TrashRestoreResponse restore(UUID userId, UUID trashEntryId, String ipAddress) {
-        TrashEntryEntity entry = trashEntryRepository.findByIdAndOwner_Id(trashEntryId, userId)
+        TrashEntryEntity entry = trashEntryRepository.lockByIdAndOwnerId(trashEntryId, userId)
                 .orElseThrow(() -> new TrashException(TrashError.TRASH_ENTRY_NOT_FOUND));
         var now = clock.now();
         TrashRestoreResponse result = entry.getFile() != null

@@ -12,6 +12,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import ru.trkpo.cloudstorage.application.trash.MoveToTrashCommand;
 import ru.trkpo.cloudstorage.application.trash.MoveToTrashResult;
+import ru.trkpo.cloudstorage.application.trash.PermanentDeleteResult;
+import ru.trkpo.cloudstorage.application.trash.TrashHardDeleteService;
 import ru.trkpo.cloudstorage.application.trash.TrashService;
 import ru.trkpo.cloudstorage.application.trash.TrashItemResponse;
 import ru.trkpo.cloudstorage.application.trash.TrashRecoveryService;
@@ -27,10 +29,16 @@ public class TrashController {
 
     private final TrashService trashService;
     private final TrashRecoveryService trashRecoveryService;
+    private final TrashHardDeleteService trashHardDeleteService;
 
-    public TrashController(TrashService trashService, TrashRecoveryService trashRecoveryService) {
+    public TrashController(
+            TrashService trashService,
+            TrashRecoveryService trashRecoveryService,
+            TrashHardDeleteService trashHardDeleteService
+    ) {
         this.trashService = trashService;
         this.trashRecoveryService = trashRecoveryService;
+        this.trashHardDeleteService = trashHardDeleteService;
     }
 
     @GetMapping("/trash")
@@ -51,6 +59,24 @@ public class TrashController {
                 trashEntryId,
                 request.getRemoteAddr()
         );
+    }
+
+    @DeleteMapping("/trash/{trashEntryId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deletePermanently(
+            @PathVariable UUID trashEntryId,
+            HttpServletRequest request
+    ) {
+        trashHardDeleteService.deleteOne(
+                userId(request),
+                trashEntryId,
+                request.getRemoteAddr()
+        );
+    }
+
+    @DeleteMapping("/trash")
+    public PermanentDeleteResult emptyTrash(HttpServletRequest request) {
+        return trashHardDeleteService.emptyTrash(userId(request), request.getRemoteAddr());
     }
 
     @DeleteMapping("/files/{fileId}")
