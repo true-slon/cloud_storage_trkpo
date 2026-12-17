@@ -65,7 +65,7 @@ class ObjectMoveItemServiceTest {
     }
 
     @Test
-    void movesEveryFileLinkToOneDestinationWithoutChangingFileMetadata() {
+    void movesEveryFileLinkToOneDestinationAndUpdatesOnlyModificationDate() {
         UUID fileId = UUID.randomUUID();
         FolderEntity firstSource = folder(UUID.randomUUID(), null, "one", "/one");
         FolderEntity secondSource = folder(UUID.randomUUID(), null, "two", "/two");
@@ -102,7 +102,7 @@ class ObjectMoveItemServiceTest {
         assertEquals(ObjectMoveStatus.MOVED, status);
         verify(linkRepository).deleteAll(List.of(firstLink, secondLink));
         verify(linkRepository).saveAndFlush(any(FileFolderLinkEntity.class));
-        verify(fileRepository, never()).save(any(FileEntity.class));
+        verify(fileRepository).saveAndFlush(file);
         verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, firstSource.getId()));
         verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, secondSource.getId()));
         verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, destinationId));
@@ -112,7 +112,7 @@ class ObjectMoveItemServiceTest {
         assertEquals("checksum", file.getChecksumSha256());
         assertEquals("files/" + fileId, file.getStorageObjectKey());
         assertEquals(createdAt, file.getCreatedAt());
-        assertEquals(updatedAt, file.getUpdatedAt());
+        assertEquals(linkedAt, file.getUpdatedAt());
     }
 
     @Test
@@ -157,6 +157,7 @@ class ObjectMoveItemServiceTest {
         );
 
         assertEquals(ObjectMoveStatus.UNCHANGED, status);
+        verify(file, never()).markModified(any());
         verifyNoInteractions(cacheInvalidator);
         verify(linkRepository, never()).deleteAll(any());
         verify(linkRepository, never()).saveAndFlush(any(FileFolderLinkEntity.class));
@@ -504,6 +505,7 @@ class ObjectMoveItemServiceTest {
         assertEquals("/target/reports/2025/final", grandchild.getFullPath());
         assertEquals(createdAt, source.getCreatedAt());
         assertEquals(createdAt, child.getCreatedAt());
+        assertEquals(Instant.parse("2026-02-03T04:05:06Z"), source.getUpdatedAt());
         verify(folderRepository).saveAllAndFlush(List.of(source, child, grandchild));
         verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, sourceParentId));
         verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, destinationId));

@@ -120,10 +120,14 @@ public class ObjectMoveItemService {
             return ObjectMoveStatus.UNCHANGED;
         }
 
-        if (renamed) {
-            file.rename(targetName, clock.now());
-            fileRepository.saveAndFlush(file);
-        }
+        var now = clock.now(); 
+        if (renamed) { 
+            file.rename(targetName, now); 
+        } else { 
+            file.markModified(now); 
+        } 
+        fileRepository.saveAndFlush(file);
+
 
         var destinationLink = links.stream()
                 .filter(link -> link.getFolder().getId().equals(destinationId))
@@ -140,7 +144,7 @@ public class ObjectMoveItemService {
                     new FileFolderLinkId(fileId, destinationId),
                     file,
                     destination,
-                    clock.now()
+                    now
             ));
         }
 
