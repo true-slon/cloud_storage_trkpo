@@ -17,6 +17,6 @@ public class FilePreviewGenerationListener {
     @Async("previewTaskExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onFileUploaded(FileUploadedEvent event) {
-        previewGenerationService.generate(event.fileId());
+        previewGenerationService.generate(event.fileId(), event.storageKey());
     }
 }

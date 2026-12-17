@@ -9,10 +9,10 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
-import ru.trkpo.cloudstorage.application.filesystem.FileBatchUploadService;
 import ru.trkpo.cloudstorage.application.filesystem.FileItemResponse;
 import ru.trkpo.cloudstorage.application.filesystem.FileUploadService;
 import ru.trkpo.cloudstorage.application.filesystem.UploadFileCommand;
+import ru.trkpo.cloudstorage.application.filesystem.UploadResolution;
 import ru.trkpo.cloudstorage.web.security.AccessTokenFilter;
 
 import java.util.List;
@@ -23,14 +23,9 @@ import java.util.UUID;
 public class FileController {
 
     private final FileUploadService fileUploadService;
-    private final FileBatchUploadService fileBatchUploadService;
 
-    public FileController(
-            FileUploadService fileUploadService,
-            FileBatchUploadService fileBatchUploadService
-    ) {
+    public FileController(FileUploadService fileUploadService) {
         this.fileUploadService = fileUploadService;
-        this.fileBatchUploadService = fileBatchUploadService;
     }
 
     @PostMapping(consumes = "multipart/form-data")
@@ -48,12 +43,13 @@ public class FileController {
     public List<FileItemResponse> uploadBatch(
             @RequestParam(required = false) UUID parentFolderId,
             @RequestPart("files") List<MultipartFile> files,
+            @RequestPart(value = "resolutions", required = false) List<UploadResolution> resolutions,
             HttpServletRequest request
     ) {
         var commands = files.stream()
                 .map(file -> command(file, parentFolderId, request))
                 .toList();
-        return fileBatchUploadService.upload(commands);
+        return fileUploadService.uploadBatch(commands, resolutions);
     }
 
     private static UploadFileCommand command(

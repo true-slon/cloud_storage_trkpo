@@ -76,10 +76,11 @@ public interface FileRepository extends JpaRepository<FileEntity, UUID> {
     @Query("""
             UPDATE FileEntity f
             SET f.previewStatus = :status, f.previewStorageKey = :storageKey
-            WHERE f.id = :fileId
+            WHERE f.id = :fileId AND f.storageObjectKey = :sourceKey
             """)
     int updatePreviewStatus(
             @Param("fileId") UUID fileId,
+            @Param("sourceKey") String sourceKey,
             @Param("status") FilePreviewStatus status,
             @Param("storageKey") String storageKey
     );
