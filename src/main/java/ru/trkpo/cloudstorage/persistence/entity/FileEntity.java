@@ -129,4 +129,10 @@ public class FileEntity {
     public Instant getUpdatedAt() {
         return updatedAt;
     }
+
+    public void restore(String newName, Instant now) {
+        name = newName;
+        deleted = false;
+        updatedAt = now;
+    }
 }

@@ -44,16 +44,7 @@ public record FileItemResponse(
     }
 
     private static String categoryFor(String mimeType) {
-        if (mimeType.startsWith("image/")) {
-            return "IMAGE";
-        }
-        if (mimeType.startsWith("video/")) {
-            return "VIDEO";
-        }
-        if (mimeType.startsWith("audio/")) {
-            return "AUDIO";
-        }
-        return "DOCUMENT";
+        return FileCategory.fromMimeType(mimeType).name();
     }
 
     private static String appendPath(String parentPath, String name) {

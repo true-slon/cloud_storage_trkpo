@@ -35,6 +35,9 @@ public class FolderEntity {
     @Column(name = "total_size_bytes", nullable = false)
     private long totalSizeBytes;
 
+    @Column(name = "is_deleted", nullable = false)
+    private boolean deleted;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -88,11 +91,28 @@ public class FolderEntity {
         return totalSizeBytes;
     }
 
+    public boolean isDeleted() {
+        return deleted;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public void restore(FolderEntity newParent, String newName, String newFullPath, Instant now) {
+        parent = newParent;
+        name = newName;
+        fullPath = newFullPath;
+        deleted = false;
+        updatedAt = now;
+    }
+
+    public void updateFullPath(String newFullPath, Instant now) {
+        fullPath = newFullPath;
+        updatedAt = now;
     }
 }
