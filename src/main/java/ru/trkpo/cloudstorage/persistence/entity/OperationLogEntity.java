@@ -1,5 +1,8 @@
 package ru.trkpo.cloudstorage.persistence.entity;
 
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -15,6 +18,8 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "operation_log")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class OperationLogEntity {
 
     @Id
@@ -46,62 +51,4 @@ public class OperationLogEntity {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
-    protected OperationLogEntity() {
-    }
-
-    public OperationLogEntity(
-            UserEntity user,
-            String operationType,
-            String entityType,
-            UUID entityId,
-            String resultStatus,
-            String ipAddress,
-            String errorMessage,
-            Instant createdAt
-    ) {
-        this.user = user;
-        this.operationType = operationType;
-        this.entityType = entityType;
-        this.entityId = entityId;
-        this.resultStatus = resultStatus;
-        this.ipAddress = ipAddress;
-        this.errorMessage = errorMessage;
-        this.createdAt = createdAt;
-    }
-
-    public UUID getId() {
-        return id;
-    }
-
-    public UserEntity getUser() {
-        return user;
-    }
-
-    public String getOperationType() {
-        return operationType;
-    }
-
-    public String getEntityType() {
-        return entityType;
-    }
-
-    public UUID getEntityId() {
-        return entityId;
-    }
-
-    public String getResultStatus() {
-        return resultStatus;
-    }
-
-    public String getIpAddress() {
-        return ipAddress;
-    }
-
-    public String getErrorMessage() {
-        return errorMessage;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
 }
