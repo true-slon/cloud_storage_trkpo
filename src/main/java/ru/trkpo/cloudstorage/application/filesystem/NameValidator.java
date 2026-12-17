@@ -7,6 +7,9 @@ public final class NameValidator {
 
     public static final int MAX_LENGTH = 255;
 
+    public record NameParts(String base, String extension) {
+    }
+
     private NameValidator() {
     }
 
@@ -65,5 +68,19 @@ public final class NameValidator {
             return normalized;
         }
         return normalized + "." + oldExtension.strip();
+    }
+
+    public static NameParts splitFileName(String name) {
+        int dot = name.lastIndexOf('.');
+        if (dot > 0 && dot < name.length() - 1) {
+            return new NameParts(name.substring(0, dot), name.substring(dot + 1));
+        }
+        return new NameParts(name, null);
+    }
+
+    public static boolean sameExtension(String first, String second) {
+        String normalizedFirst = first == null ? "" : first.strip();
+        String normalizedSecond = second == null ? "" : second.strip();
+        return normalizedFirst.equalsIgnoreCase(normalizedSecond);
     }
 }
