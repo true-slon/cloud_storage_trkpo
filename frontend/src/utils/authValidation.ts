@@ -7,7 +7,7 @@ export const AUTH_MESSAGES = {
   INVALID_CREDENTIALS: "Неверный email или пароль"
 } as const;
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_PATTERN = /^[^\p{Z}\p{Cc}\uFEFF@]+@[^\p{Z}\p{Cc}\uFEFF@.]+(?:\.[^\p{Z}\p{Cc}\uFEFF@.]+)+$/u;
 
 export function validateEmail(email: string): string | null {
   return EMAIL_PATTERN.test(email.trim())
