@@ -14,6 +14,7 @@ import java.util.UUID;
 public interface FileFolderLinkRepository extends JpaRepository<FileFolderLinkEntity, FileFolderLinkId> {
 
     @EntityGraph(attributePaths = "folder")
+    List<FileFolderLinkEntity> findByFile_IdIn(List<UUID> fileIds);
     List<FileFolderLinkEntity> findByFile_Id(UUID fileId);
 
     @Query("""
