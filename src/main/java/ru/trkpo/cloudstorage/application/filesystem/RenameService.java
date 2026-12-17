@@ -98,10 +98,7 @@ public class RenameService {
                 throw new FolderException(FolderError.NAME_TOO_LONG);
             }
 
-            String mimeType = plan.extensionChanged()
-                    ? fileTypeDetector.detectByName(plan.targetName())
-                    : file.getMimeType();
-            file.rename(plan.targetName(), mimeType, clock.now());
+            file.rename(plan.targetName(), clock.now());
             fileRepository.saveAndFlush(file);
 
             for (UUID parentFolderId : parentFolderIds(links)) {
@@ -201,7 +198,7 @@ public class RenameService {
         return links.stream().map(link -> link.getFolder().getId()).toList();
     }
 
-    private static RenameDTOs.RenamedFileResponse toFileResponse(
+    private RenameDTOs.RenamedFileResponse toFileResponse(
             FileEntity file,
             List<FileFolderLinkEntity> links
     ) {
@@ -214,6 +211,7 @@ public class RenameService {
                 parts.base(),
                 parts.extension(),
                 file.getMimeType(),
+                fileTypeDetector.detectByName(fullName),
                 file.getSizeBytes(),
                 link == null ? null : link.getFolder().getId(),
                 parentPath.isBlank() ? "/" + fullName : parentPath + "/" + fullName,

@@ -16,6 +16,7 @@ public final class RenameDTOs {
             String fileName,
             String fileExtension,
             String mimeType,
+            String nameMimeType,
             long fileSizeBytes,
             UUID parentFolderId,
             String fullPath,
