@@ -15,7 +15,7 @@ public interface FolderRepository extends JpaRepository<FolderEntity, UUID> {
 
     List<FolderEntity> findByOwner_IdAndParent_IdOrderByNameAsc(UUID ownerId, UUID parentId);
 
-    List<FolderEntity> findByOwner_IdAndNameContainingIgnoreCaseOrderByNameAsc(
+    List<FolderEntity> findByOwner_IdAndDeletedFalseAndNameContainingIgnoreCaseOrderByNameAsc(
             UUID ownerId,
             String name
     );

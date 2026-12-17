@@ -59,11 +59,12 @@ public class SearchService {
         FolderEntity searchFolder = folderId == null
                 ? null
                 : folderRepository.findByIdAndOwner_Id(folderId, userId)
+                        .filter(folder -> !folder.isDeleted())
                         .orElseThrow(() -> new FolderException(FolderError.TARGET_FOLDER_NOT_FOUND));
         String descendantPathPrefix = searchFolder == null ? null : searchFolder.getFullPath() + "/";
         String searchTerm = query.strip();
         var folders = category == null
-                ? folderRepository.findByOwner_IdAndNameContainingIgnoreCaseOrderByNameAsc(
+                ? folderRepository.findByOwner_IdAndDeletedFalseAndNameContainingIgnoreCaseOrderByNameAsc(
                         userId,
                         searchTerm
                 )
@@ -86,6 +87,11 @@ public class SearchService {
                 : fileFolderLinkRepository.findByFile_IdIn(
                                 files.stream().map(FileEntity::getId).toList()
                         ).stream()
+                        .filter(link -> !link.getFolder().isDeleted())
+                        .filter(link -> searchFolder == null
+                                || link.getFolder().getId().equals(searchFolder.getId())
+                                || link.getFolder().getFullPath().startsWith(descendantPathPrefix))
+                        .sorted(Comparator.comparing(link -> link.getFolder().getFullPath()))
                         .collect(Collectors.toMap(
                                 link -> link.getFile().getId(),
                                 link -> link.getFolder(),
@@ -93,14 +99,7 @@ public class SearchService {
                         ));
 
         if (searchFolder != null) {
-            files = files.stream()
-                    .filter(file -> {
-                        FolderEntity parent = parentFolders.get(file.getId());
-                        return parent != null
-                                && (parent.getId().equals(searchFolder.getId())
-                                || parent.getFullPath().startsWith(descendantPathPrefix));
-                    })
-                    .toList();
+            files = files.stream().filter(file -> parentFolders.containsKey(file.getId())).toList();
         }
 
         var results = new ArrayList<SearchResultResponse>(folders.size() + files.size());
