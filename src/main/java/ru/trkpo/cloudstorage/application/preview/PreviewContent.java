@@ -6,6 +6,9 @@ public record PreviewContent(
         InputStream content,
         String contentType,
         String fileName,
-        long contentLength
+        long contentLength,
+        long totalLength,
+        long rangeStart,
+        boolean partial
 ) {
 }
