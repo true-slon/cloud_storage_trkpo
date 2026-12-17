@@ -4,6 +4,7 @@ import {
   ApiError,
   checkQuota,
   clearSession,
+  copyObjects,
   createFolder,
   getFolderListing,
   getProfile,
@@ -11,22 +12,37 @@ import {
   login,
   logout,
   moveObjects,
+  moveToTrash,
   register,
   resumeSession,
   uploadFiles,
   type FileItem,
   type FolderItem,
   type FolderListing,
+  type MoveConflictResolution,
   type ObjectType,
   type StorageQuota,
   type UserProfile
 } from "./api";
 import useObjectActions from "./hooks/useObjectActions";
 import FolderPickerDialog from "./components/FolderPickerDialog";
+import MoveConflictDialog from "./components/MoveConflictDialog";
+import DeleteDialog from "./components/DeleteDialog";
+import TrashPage from "./components/TrashPage";
 import { toObjectRef } from "./utils/objectModel";
 
 type AuthMode = "login" | "register";
 type DriveObject = FileItem | FolderItem;
+
+interface MoveConflictFlow {
+  targetFolderId: string | null;
+  conflicts: DriveObject[];
+  moved: number;
+  unchanged: number;
+  skipped: number;
+  replaceUnavailable: boolean;
+  message: string;
+}
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024 * 1024;
 const OBJECTS_DRAG_TYPE = "application/x-cloud-storage-objects";
@@ -155,7 +171,12 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
   const [notice, setNotice] = useState<{ text: string; tone: "error" | "success" } | null>(null);
   const [selectedObjects, setSelectedObjects] = useState<DriveObject[]>([]);
   const [showMoveDialog, setShowMoveDialog] = useState(false);
+  const [showCopyDialog, setShowCopyDialog] = useState(false);
+  const [deleteTargets, setDeleteTargets] = useState<DriveObject[]>([]);
+  const [moveConflictFlow, setMoveConflictFlow] = useState<MoveConflictFlow | null>(null);
+  const [view, setView] = useState<"files" | "trash">("files");
   const currentFolder = breadcrumbs.at(-1) ?? null;
+  const activeMoveConflict = moveConflictFlow?.conflicts[0] ?? null;
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -258,7 +279,46 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
     if (item && !selectedObjects.some((selected) => objectKey(selected) === objectKey(item))) {
       setSelectedObjects([item]);
     }
+    setShowCopyDialog(false);
     setShowMoveDialog(true);
+  }
+
+  function openCopyDialog(item?: DriveObject) {
+    if (item && !selectedObjects.some((selected) => objectKey(selected) === objectKey(item))) {
+      setSelectedObjects([item]);
+    }
+    setShowMoveDialog(false);
+    setShowCopyDialog(true);
+  }
+
+  function openDeleteDialog(item?: DriveObject) {
+    const inSelection = !item
+      || selectedObjects.some((selected) => objectKey(selected) === objectKey(item));
+    const targets = inSelection ? selectedObjects : [item];
+    setSelectedObjects(targets);
+    setDeleteTargets(targets);
+  }
+
+  async function confirmDelete() {
+    const targets = deleteTargets;
+    setDeleteTargets([]);
+    setBusy(true);
+    setNotice(null);
+    try {
+      await moveToTrash(targets.map((item) => toObjectRef(item)));
+      setSelectedObjects([]);
+      setNotice({
+        text: targets.length === 1
+          ? "Объект перемещён в корзину"
+          : `Перемещено в корзину объектов: ${targets.length}`,
+        tone: "success"
+      });
+      await loadData();
+    } catch (reason) {
+      setNotice({ text: messageFor(reason), tone: "error" });
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function moveToFolder(items: DriveObject[], targetFolderId: string | null) {
@@ -273,8 +333,59 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
     setBusy(true);
     setNotice(null);
     try {
-      await moveObjects(
+      const response = await moveObjects(
         moving.map((item) => {
+          const { type, id } = toObjectRef(item);
+          return { type, id };
+        }),
+        targetFolderId
+      );
+      const statuses = new Map(
+        response.results.map((result) => [`${result.type}:${result.id}`, result.status])
+      );
+      const conflicts = moving.filter((item) => statuses.get(objectKey(item)) === "CONFLICT");
+      const counts = {
+        moved: response.results.filter((result) => result.status === "MOVED").length,
+        unchanged: response.results.filter((result) => result.status === "UNCHANGED").length,
+        skipped: response.results.filter((result) => result.status === "SKIPPED").length
+      };
+      setSelectedObjects([]);
+      if (conflicts.length) {
+        setMoveConflictFlow({
+          targetFolderId,
+          conflicts,
+          ...counts,
+          replaceUnavailable: false,
+          message: ""
+        });
+      } else {
+        setMoveConflictFlow(null);
+        setNotice({ text: moveSummary(counts), tone: "success" });
+        await loadData();
+      }
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 404) {
+        setSelectedObjects([]);
+        setMoveConflictFlow(null);
+        setNotice({ text: messageFor(reason), tone: "error" });
+        await loadData();
+        return;
+      }
+      setNotice({ text: messageFor(reason), tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyToFolder(items: DriveObject[], targetFolderId: string | null) {
+    setShowCopyDialog(false);
+    if (!items.length) return;
+
+    setBusy(true);
+    setNotice(null);
+    try {
+      const response = await copyObjects(
+        items.map((item) => {
           const { type, id } = toObjectRef(item);
           return { type, id };
         }),
@@ -282,15 +393,99 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
       );
       setSelectedObjects([]);
       setNotice({
-        text: moving.length === 1 ? "Объект перемещён" : `Перемещено объектов: ${moving.length}`,
+        text: response.results.length === 1
+          ? "Объект скопирован"
+          : `Скопировано объектов: ${response.results.length}`,
         tone: "success"
       });
       await loadData();
     } catch (reason) {
-      setNotice({ text: messageFor(reason), tone: "error" });
+      setNotice({ text: copyErrorMessage(reason), tone: "error" });
     } finally {
       setBusy(false);
     }
+  }
+
+  async function resolveMoveConflict(
+    resolution: MoveConflictResolution,
+    newName?: string
+  ) {
+    const flow = moveConflictFlow;
+    const item = flow?.conflicts[0];
+    if (!flow || !item || busy) return;
+
+    const object = toObjectRef(item);
+    setBusy(true);
+    setMoveConflictFlow({ ...flow, message: "" });
+    try {
+      const response = await moveObjects([{
+        type: object.type,
+        id: object.id,
+        resolution,
+        ...(newName === undefined ? {} : { newName })
+      }], flow.targetFolderId);
+      const result = response.results[0];
+      if (!result) {
+        throw new Error("Сервер не вернул результат для конфликтующего объекта");
+      }
+
+      if (result.status === "CONFLICT") {
+        const replaceUnavailable = resolution === "REPLACE";
+        setMoveConflictFlow({
+          ...flow,
+          replaceUnavailable: flow.replaceUnavailable || replaceUnavailable,
+          message: replaceUnavailable
+            ? "Не удалось заменить объект в папке назначения. Выберите «Пропустить» или «Переименовать»."
+            : "Это название уже занято в папке назначения. Укажите другое."
+        });
+        return;
+      }
+
+      const nextFlow: MoveConflictFlow = {
+        ...flow,
+        conflicts: flow.conflicts.slice(1),
+        moved: flow.moved + (result.status === "MOVED" ? 1 : 0),
+        unchanged: flow.unchanged + (result.status === "UNCHANGED" ? 1 : 0),
+        skipped: flow.skipped + (result.status === "SKIPPED" ? 1 : 0),
+        replaceUnavailable: false,
+        message: ""
+      };
+      if (nextFlow.conflicts.length) {
+        setMoveConflictFlow(nextFlow);
+        return;
+      }
+
+      setMoveConflictFlow(null);
+      setNotice({ text: moveSummary(nextFlow), tone: "success" });
+      await loadData();
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 404) {
+        setSelectedObjects([]);
+        setMoveConflictFlow(null);
+        setNotice({ text: messageFor(reason), tone: "error" });
+        await loadData();
+        return;
+      }
+      setMoveConflictFlow({ ...flow, message: messageFor(reason) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function cancelMoveConflicts() {
+    const flow = moveConflictFlow;
+    if (!flow || busy) return;
+    setMoveConflictFlow(null);
+    setSelectedObjects([]);
+    setNotice({
+      text: `Перемещение остановлено. ${moveSummary(flow)}. Конфликтующие объекты оставлены на месте: ${flow.conflicts.length}.`,
+      tone: "error"
+    });
+    void loadData();
+  }
+
+  function clearMoveConflictMessage() {
+    setMoveConflictFlow((current) => current ? { ...current, message: "" } : current);
   }
 
   function startDragging(event: DragEvent<HTMLDivElement>, item: DriveObject) {
@@ -334,12 +529,29 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
     if (draggedObjects.length) void moveToFolder(draggedObjects, folder.id);
   }
 
+  function switchView(next: "files" | "trash") {
+    setSelectedObjects([]);
+    setNotice(null);
+    setView(next);
+  }
+
   return (
     <div className="drive-shell">
       <aside className="sidebar">
         <div className="brand"><span className="brand-mark">☁</span><span>облако</span></div>
         <div className="side-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
-        <button className="nav-item nav-active"><span className="nav-icon">▦</span>Мои файлы</button>
+        <button
+          className={`nav-item ${view === "files" ? "nav-active" : ""}`}
+          onClick={() => switchView("files")}
+        >
+          <span className="nav-icon">▦</span>Мои файлы
+        </button>
+        <button
+          className={`nav-item ${view === "trash" ? "nav-active" : ""}`}
+          onClick={() => switchView("trash")}
+        >
+          <span className="nav-icon">🗑</span>Корзина
+        </button>
         <div className="sidebar-spacer" />
         <div className="quota-card">
           <div className="quota-heading"><span>Хранилище</span><span>◫</span></div>
@@ -363,9 +575,16 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
         <header className="topbar">
           <div className="mobile-brand"><span className="brand-mark">☁</span> облако</div>
           <div className="topbar-caption">Личное пространство</div>
+          <button
+            className="button button-quiet mobile-signout"
+            onClick={() => switchView(view === "files" ? "trash" : "files")}
+          >
+            {view === "files" ? "Корзина" : "Мои файлы"}
+          </button>
           <button className="button button-quiet mobile-signout" onClick={handleSignOut}>Выйти</button>
         </header>
         <section className="content">
+          {view === "trash" ? <TrashPage onChanged={() => void loadData()} /> : (<>
           <div className="page-heading">
             <div>
               <p className="eyebrow">ВАША БИБЛИОТЕКА</p>
@@ -441,6 +660,17 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
                   <button type="button" className="button button-secondary" onClick={() => openMoveDialog()}>
                     Переместить
                   </button>
+                  <button type="button" className="button button-secondary" onClick={() => openCopyDialog()}>
+                    Копировать
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    disabled={busy}
+                    onClick={() => openDeleteDialog()}
+                  >
+                    Удалить
+                  </button>
                   <button
                     type="button"
                     className="button button-quiet"
@@ -477,6 +707,8 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
                     setBreadcrumbs((items) => [...items, folder]);
                   }}
                   onMove={() => openMoveDialog(folder)}
+                  onCopy={() => openCopyDialog(folder)}
+                  onDelete={() => openDeleteDialog(folder)}
                   onDragStart={startDragging}
                   onDrop={dropOnFolder}
                   onChanged={() => void loadData()}
@@ -489,6 +721,8 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
                   selected={selectedObjects.some((item) => objectKey(item) === objectKey(file))}
                   onSelect={(additive) => selectObject(file, additive)}
                   onMove={() => openMoveDialog(file)}
+                  onCopy={() => openCopyDialog(file)}
+                  onDelete={() => openDeleteDialog(file)}
                   onDragStart={startDragging}
                   onChanged={() => void loadData()}
                 />
@@ -502,6 +736,37 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
               onSelect={(targetFolderId) => void moveToFolder(selectedObjects, targetFolderId)}
             />
           )}
+          {showCopyDialog && (
+            <FolderPickerDialog
+              operation="copy"
+              onClose={() => setShowCopyDialog(false)}
+              onSelect={(targetFolderId) => void copyToFolder(selectedObjects, targetFolderId)}
+            />
+          )}
+          {!!deleteTargets.length && (
+            <DeleteDialog
+              count={deleteTargets.length}
+              name={"folderName" in deleteTargets[0]
+                ? deleteTargets[0].folderName
+                : deleteTargets[0].fileName}
+              onCancel={() => setDeleteTargets([])}
+              onConfirm={() => void confirmDelete()}
+            />
+          )}
+          {moveConflictFlow && activeMoveConflict && (
+            <MoveConflictDialog
+              key={objectKey(activeMoveConflict)}
+              object={toObjectRef(activeMoveConflict)}
+              busy={busy}
+              message={moveConflictFlow.message}
+              replaceUnavailable={moveConflictFlow.replaceUnavailable}
+              onClearMessage={clearMoveConflictMessage}
+              onResolve={resolveMoveConflict}
+              onCancel={cancelMoveConflicts}
+            />
+          )}
+
+          </>)}
 
           <footer className="page-footer">
             <span>Cloud Storage · локальная версия</span>
@@ -519,6 +784,8 @@ function FolderRow({
   onSelect,
   onOpen,
   onMove,
+  onCopy,
+  onDelete,
   onDragStart,
   onDrop,
   onChanged
@@ -528,11 +795,13 @@ function FolderRow({
   onSelect: (additive: boolean) => void;
   onOpen: () => void;
   onMove: () => void;
+  onCopy: () => void;
+  onDelete: () => void;
   onDragStart: (event: DragEvent<HTMLDivElement>, item: DriveObject) => void;
   onDrop: (event: DragEvent<HTMLDivElement>, folder: FolderItem) => void;
   onChanged: () => void;
 }) {
-  const { onContextMenu, overlays } = useObjectActions(folder, { onChanged, onMove });
+  const { onContextMenu, overlays } = useObjectActions(folder, { onChanged, onMove, onCopy, onDelete });
   return (
     <div
       className={`file-row folder-row${selected ? " is-selected" : ""}`}
@@ -575,6 +844,8 @@ function FileRow({
   selected,
   onSelect,
   onMove,
+  onCopy,
+  onDelete,
   onDragStart,
   onChanged
 }: {
@@ -582,10 +853,12 @@ function FileRow({
   selected: boolean;
   onSelect: (additive: boolean) => void;
   onMove: () => void;
+  onCopy: () => void;
+  onDelete: () => void;
   onDragStart: (event: DragEvent<HTMLDivElement>, item: DriveObject) => void;
   onChanged: () => void;
 }) {
-  const { onContextMenu, overlays } = useObjectActions(file, { onChanged, onMove });
+  const { onContextMenu, overlays } = useObjectActions(file, { onChanged, onMove, onCopy, onDelete });
   const extension = file.fileExtension ? `.${file.fileExtension}` : "";
   const icon = file.mimeType.startsWith("image/") ? "▧" : file.mimeType.startsWith("video/") ? "▷" : "▤";
   return (
@@ -623,6 +896,21 @@ function isObjectReference(value: unknown): value is { type: ObjectType; id: str
     && typeof reference.id === "string";
 }
 
+function moveSummary({
+  moved,
+  unchanged,
+  skipped
+}: Pick<MoveConflictFlow, "moved" | "unchanged" | "skipped">): string {
+  const outcomes = [
+    moved ? `перемещено: ${moved}` : "",
+    skipped ? `пропущено: ${skipped}` : "",
+    unchanged ? `без изменений: ${unchanged}` : ""
+  ].filter(Boolean);
+  return outcomes.length
+    ? `Перемещение завершено (${outcomes.join(", ")})`
+    : "Изменений не потребовалось";
+}
+
 function Notice({
   tone,
   children,
@@ -648,6 +936,18 @@ function messageFor(reason: unknown): string {
   }
   if (reason instanceof Error) return reason.message;
   return "Не удалось выполнить операцию. Попробуйте ещё раз.";
+}
+
+function copyErrorMessage(reason: unknown): string {
+  if (reason instanceof ApiError) {
+    if (reason.status === 507 || reason.code === "STORAGE_QUOTA_EXCEEDED") {
+      return "Недостаточно места в хранилище";
+    }
+    if (reason.code === "CANNOT_MOVE_TO_SELF_OR_DESCENDANT") {
+      return "Нельзя поместить папку в саму себя или в её подпапку";
+    }
+  }
+  return messageFor(reason);
 }
 
 function formatBytes(bytes: number): string {
