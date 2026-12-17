@@ -152,9 +152,10 @@ public class TrashHardDeleteService {
             queueDeletion("previews/" + file.getId() + ".webm");
         }
 
-        trashEntryRepository.deleteAll(entries);
-        fileRepository.deleteAll(filesById.values());
-        folderRepository.deleteAll(folderRoots);
+        // Bulk deletes use the database cascades for links, child folders and trash entries.
+        // Managed links and folders can otherwise keep references to entities marked for removal.
+        fileRepository.deleteAllByIdInBatch(filesById.keySet());
+        folderRepository.deleteAllByIdInBatch(folderRoots.stream().map(FolderEntity::getId).toList());
         quotaService.releaseUsedBytes(userId, releasedBytes);
         operationContexts.forEach(operationLogService::recordSuccess);
         return new PermanentDeleteResult(

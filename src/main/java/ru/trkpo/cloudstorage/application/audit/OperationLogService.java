@@ -35,6 +35,11 @@ public class OperationLogService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordFailure(OperationContext context, String reason) {
+        recordFailureInCurrentTransaction(context, reason);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordFailureInCurrentTransaction(OperationContext context, String reason) {
         Objects.requireNonNull(reason, "reason must not be null");
         if (reason.isBlank()) {
             throw new IllegalArgumentException("reason must not be blank");

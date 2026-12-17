@@ -92,7 +92,7 @@ class ObjectMoveServiceTest {
         assertEquals(1, transactionManager.started);
         assertEquals(1, transactionManager.committed);
         assertEquals(0, transactionManager.rolledBack);
-        verify(operationLogService, never()).recordFailure(
+        verify(operationLogService, never()).recordFailureInCurrentTransaction(
                 org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.anyString()
         );
@@ -131,7 +131,7 @@ class ObjectMoveServiceTest {
                 eq(destinationId),
                 eq(IP_ADDRESS)
         );
-        verify(operationLogService, times(2)).recordFailure(
+        verify(operationLogService, times(2)).recordFailureInCurrentTransaction(
                 org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.anyString()
         );

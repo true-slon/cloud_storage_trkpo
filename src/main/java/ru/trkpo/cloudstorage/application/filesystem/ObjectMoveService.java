@@ -41,9 +41,10 @@ public class ObjectMoveService {
                     command.ipAddress()
             );
             if (status == ObjectMoveStatus.CONFLICT) {
-                operationLogService.recordFailure(context, "Обнаружен конфликт имён; требуется решение пользователя");
+                operationLogService.recordFailureInCurrentTransaction(
+                        context, "Обнаружен конфликт имён; требуется решение пользователя");
             } else if (status == ObjectMoveStatus.SKIPPED) {
-                operationLogService.recordFailure(context, "Перемещение пропущено пользователем");
+                operationLogService.recordFailureInCurrentTransaction(context, "Перемещение пропущено пользователем");
             } else {
                 operationLogService.recordSuccess(context);
             }

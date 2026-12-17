@@ -11,7 +11,8 @@ import java.util.UUID;
 
 public interface UserRepository extends JpaRepository<UserEntity, UUID> {
 
-    @Query(value = "SELECT id FROM dat_users WHERE id = :userId FOR UPDATE", nativeQuery = true)
+    // Serialize writes without blocking foreign-key checks from the audit transaction.
+    @Query(value = "SELECT id FROM dat_users WHERE id = :userId FOR NO KEY UPDATE", nativeQuery = true)
     Optional<UUID> lockOwner(@Param("userId") UUID userId);
 
     boolean existsByEmailIgnoreCase(String email);
