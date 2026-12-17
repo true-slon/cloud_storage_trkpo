@@ -469,6 +469,14 @@ export async function restoreFromTrash(trashEntryId: string): Promise<TrashResto
   );
 }
 
+export async function deleteFromTrash(trashEntryId: string): Promise<void> {
+  await request<void>(`/api/trash/${encodeURIComponent(trashEntryId)}`, { method: "DELETE" });
+}
+
+export async function emptyTrash(): Promise<void> {
+  await request("/api/trash", { method: "DELETE" });
+}
+
 export async function getObjectProperties(
   type: ObjectType,
   id: string
