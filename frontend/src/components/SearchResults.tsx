@@ -8,49 +8,48 @@ interface SearchResultsProps {
   errorText: string;
 }
 
-export default function SearchResults({ query, state, errorText }: SearchResultsProps) {
+export default function SearchResults({
+  query,
+  state,
+  errorText
+}: SearchResultsProps) {
   const needle = query.trim();
   const { status, results } = state;
 
   if (status === "error") {
     return <div className="search-state notice-error" role="alert">{errorText}</div>;
   }
-  if (status !== "ready" && !results.length) {
-    return <div className="loading-state"><span className="spinner" />Ищем…</div>;
+  if (status !== "ready") {
+    return <div className="loading-state" role="status"><span className="spinner" />Ищем…</div>;
   }
-  if (status === "ready" && !results.length) {
+  if (!results.length) {
     return (
       <div className="empty-state">
         <div className="empty-illustration">⌕</div>
         <h3>Ничего не найдено</h3>
-        <p>Нет файлов и папок, в названии которых есть «{needle}».</p>
+        <p>По запросу «{needle}» с выбранными фильтрами ничего не найдено.</p>
       </div>
     );
   }
 
   return (
-    <>
-      <div className="list-heading">
-        <div><h2>Результаты поиска</h2><span aria-live="polite">Найдено: {results.length}</span></div>
-      </div>
-      <div className={`file-table${status === "loading" ? " is-stale" : ""}`} aria-busy={status === "loading"}>
-        <div className="table-head"><span>Название</span><span>Тип</span><span>Размер</span><span>Изменён</span></div>
-        {results.map((result) => (
-          <div className="file-row search-row" key={`${result.type}:${result.id}`}>
-            <span className="file-name-cell">
-              <span className={`file-icon ${iconClass(result)}`}>{result.type === "FOLDER" ? "▰" : "▤"}</span>
-              <span className="search-name">
-                <span className="file-name">{highlight(result.name, needle)}</span>
-                <span className="search-path" title={result.fullPath}>{result.fullPath}</span>
-              </span>
+    <div className="file-table search-results">
+      <div className="table-head"><span>Название</span><span>Тип</span><span>Размер</span><span>Изменён</span></div>
+      {results.map((result) => (
+        <div className="file-row search-row" key={`${result.type}:${result.id}`}>
+          <span className="file-name-cell">
+            <span className={`file-icon ${iconClass(result)}`}>{result.type === "FOLDER" ? "▰" : "▤"}</span>
+            <span className="search-name">
+              <span className="file-name">{highlight(result.name, needle)}</span>
+              <span className="search-path" title={result.fullPath}>{result.fullPath}</span>
             </span>
-            <span className="file-type">{result.type === "FOLDER" ? "Папка" : result.mimeType ?? "Файл"}</span>
-            <span className="file-size">{result.fileSizeBytes === null ? "—" : formatSize(result.fileSizeBytes)}</span>
-            <span className="file-date">{formatDateTime(result.updatedAt)}</span>
-          </div>
-        ))}
-      </div>
-    </>
+          </span>
+          <span className="file-type">{result.type === "FOLDER" ? "Папка" : result.mimeType ?? "Файл"}</span>
+          <span className="file-size">{result.fileSizeBytes === null ? "—" : formatSize(result.fileSizeBytes)}</span>
+          <span className="file-date">{formatDateTime(result.updatedAt)}</span>
+        </div>
+      ))}
+    </div>
   );
 }
 

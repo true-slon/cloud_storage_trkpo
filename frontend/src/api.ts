@@ -606,7 +606,8 @@ async function readResponse<T>(response: Response): Promise<T> {
 
 export interface SearchResult {
   id: string;
-  type: "FILE" | "FOLDER";
+  type: ObjectType;
+  category: FileCategory | null;
   name: string;
   fullPath: string;
   mimeType: string | null;
@@ -614,7 +615,16 @@ export interface SearchResult {
   updatedAt: string;
 }
 
-export function searchObjects(query: string, signal: AbortSignal): Promise<SearchResult[]> {
+export interface SearchParameters {
+  query: string;
+  category: FileCategory | null;
+}
+
+export function searchObjects(
+  { query, category }: SearchParameters,
+  signal: AbortSignal
+): Promise<SearchResult[]> {
   const params = new URLSearchParams({ q: query });
+  if (category) params.set("category", category);
   return request<SearchResult[]>(`/api/search?${params}`, { signal });
 }

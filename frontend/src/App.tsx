@@ -17,6 +17,7 @@ import {
   register,
   resumeSession,
   uploadFiles,
+  type FileCategory,
   type FileItem,
   type FolderItem,
   type FolderListing,
@@ -25,7 +26,7 @@ import {
   type StorageQuota,
   type UserProfile
 } from "./api";
-import SearchBar from "./components/SearchBar";
+import SearchPanel from "./components/SearchPanel";
 import SearchResults from "./components/SearchResults";
 import useSearch from "./hooks/useSearch";
 import { formatDateTime, formatSize } from "./utils/format";
@@ -223,14 +224,20 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
   const [moveConflictFlow, setMoveConflictFlow] = useState<MoveConflictFlow | null>(null);
   const [view, setView] = useState<"files" | "trash">("files");
   const [searchQuery, setSearchQuery] = useState("");
-  const search = useSearch(view === "files" ? searchQuery : "", {
+  const [searchCategory, setSearchCategory] = useState<FileCategory | null>(null);
+  const [searchRevision, setSearchRevision] = useState(0);
+  const [previewFile, setPreviewFile] = useState<FileItem | null>(null);
+  const currentFolder = breadcrumbs.at(-1) ?? null;
+  const searching = Boolean(searchQuery.trim());
+  const search = useSearch({
+    query: view === "files" ? searchQuery : "",
+    category: searchCategory,
+    revision: searchRevision,
     onUnauthorized: () => {
       clearSession();
       onSignOut();
     }
   });
-  const [previewFile, setPreviewFile] = useState<FileItem | null>(null);
-  const currentFolder = breadcrumbs.at(-1) ?? null;
   const activeMoveConflict = moveConflictFlow?.conflicts[0] ?? null;
 
   const loadData = useCallback(async () => {
@@ -244,6 +251,7 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
       setListing(nextListing);
       setQuota(nextQuota);
       setProfile(nextProfile);
+      setSearchRevision((revision) => revision + 1);
     } catch (reason) {
       setNotice({ text: messageFor(reason), tone: "error" });
       if (reason instanceof ApiError && reason.status === 401) {
@@ -717,10 +725,23 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
 
           {notice && <Notice tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</Notice>}
 
+          <SearchPanel
+            query={searchQuery}
+            category={searchCategory}
+            onQueryChange={setSearchQuery}
+            onCategoryChange={setSearchCategory}
+          />
+
           <div className="list-heading">
-            <div><h2>Содержимое</h2><span>{(listing?.totalFolders ?? 0) + (listing?.totalFiles ?? 0)} объекта</span></div>
+            <div>
+              <h2>{searching ? "Результаты поиска" : "Содержимое"}</h2>
+              {searching && search.status === "ready" && (
+                <span aria-live="polite">Найдено: {search.results.length}</span>
+              )}
+              {!searching && <span>{(listing?.totalFolders ?? 0) + (listing?.totalFiles ?? 0)} объекта</span>}
+            </div>
             <div className="list-actions">
-              {!!(listing?.folders.length || listing?.files.length) && (
+              {!searching && !!(listing?.folders.length || listing?.files.length) && (
                 <button
                   type="button"
                   className="button button-quiet"
@@ -729,7 +750,7 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
                   Выделить всё
                 </button>
               )}
-              {!!selectedObjects.length && (
+              {!searching && !!selectedObjects.length && (
                 <>
                   <span className="selection-count">Выбрано: {selectedObjects.length}</span>
                   <button type="button" className="button button-secondary" onClick={() => openMoveDialog()}>
@@ -767,9 +788,12 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
             </div>
           </div>
 
-          <SearchBar value={searchQuery} onChange={setSearchQuery} />
-          {searchQuery.trim() ? (
-            <SearchResults query={searchQuery} state={search} errorText={messageFor(search.error)} />
+          {searching ? (
+            <SearchResults
+              query={searchQuery}
+              state={search}
+              errorText={messageFor(search.error)}
+            />
           ) : loading ? (
             <div className="loading-state"><span className="spinner" />Загружаем файлы…</div>
           ) : !listing || (!listing.folders.length && !listing.files.length) ? (
