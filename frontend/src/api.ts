@@ -501,6 +501,40 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return readResponse<T>(response);
 }
 
+export async function downloadObjects(
+  objects: { type: ObjectType; id: string; name: string }[]
+): Promise<void> {
+  const single = objects.length === 1 && objects[0].type === "FILE" ? objects[0] : null;
+  const ids = (type: ObjectType) =>
+    objects.filter((object) => object.type === type).map((object) => object.id);
+  const path = single ? `/api/files/${encodeURIComponent(single.id)}/download` : "/api/download";
+  const init: RequestInit = single ? {} : {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fileIds: ids("FILE"), folderIds: ids("FOLDER") })
+  };
+
+  let response = await fetch(path, withAccessToken(init));
+  if (response.status === 401 && localStorage.getItem(REFRESH_TOKEN_KEY)) {
+    try {
+      await refreshSession();
+      response = await fetch(path, withAccessToken(init));
+    } catch {
+      clearSession();
+    }
+  }
+  if (!response.ok) await readResponse<never>(response);
+
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = single ? single.name : "download.zip";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 async function send<T>(
   path: string,
   init: RequestInit,

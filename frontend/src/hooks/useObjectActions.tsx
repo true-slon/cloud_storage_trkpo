@@ -16,6 +16,7 @@ interface UseObjectActionsOptions {
   onMove?: () => void;
   onCopy?: () => void;
   onDelete?: () => void;
+  onDownload?: () => void;
 }
 
 export default function useObjectActions(
@@ -44,6 +45,7 @@ export default function useObjectActions(
   }, []);
 
   const items = [
+    { key: "download", label: "Скачать", icon: "⬇", onSelect: () => options.onDownload?.() },
     { key: "move", label: "Переместить", icon: "↗", onSelect: () => options.onMove?.() },
     { key: "copy", label: "Копировать", icon: "⧉", onSelect: () => options.onCopy?.() },
     { key: "rename", label: "Переименовать", icon: "✏️", onSelect: () => setDialog("rename") },
