@@ -103,14 +103,20 @@ public class FolderEntity {
         return updatedAt;
     }
 
-    public void updateLocation(FolderEntity parent, String fullPath, Instant updatedAt) {
-        updateLocation(parent, name, fullPath, updatedAt);
+
+    public void updateLocation(FolderEntity parent, String fullPath, Instant updatedAt) { 
+        updateLocation(parent, this.name, fullPath, updatedAt); 
+    } 
+ 
+    public void updateLocation(FolderEntity parent, String name, String fullPath, Instant updatedAt) { 
+        this.parent = parent; 
+        rename(name, fullPath, updatedAt); 
+    } 
+ 
+    public void rename(String name, String fullPath, Instant updatedAt) { 
+        this.name = name; 
+        this.fullPath = fullPath; 
+        this.updatedAt = updatedAt; 
     }
 
-    public void updateLocation(FolderEntity parent, String name, String fullPath, Instant updatedAt) {
-        this.parent = parent;
-        this.name = name;
-        this.fullPath = fullPath;
-        this.updatedAt = updatedAt;
-    }
 }

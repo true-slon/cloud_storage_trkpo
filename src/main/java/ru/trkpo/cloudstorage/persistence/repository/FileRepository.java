@@ -21,6 +21,30 @@ public interface FileRepository extends JpaRepository<FileEntity, UUID> {
             SELECT f FROM FileEntity f
             WHERE f.owner.id = :ownerId
               AND f.deleted = false
+              AND EXISTS (
+                    SELECT l.id FROM FileFolderLinkEntity l
+                    WHERE l.file.id = f.id AND l.folder.id = :folderId
+              )
+            """)
+    List<FileEntity> findActiveInFolder(
+            @Param("ownerId") UUID ownerId,
+            @Param("folderId") UUID folderId
+    );
+
+    @Query("""
+            SELECT f FROM FileEntity f
+            WHERE f.owner.id = :ownerId
+              AND f.deleted = false
+              AND NOT EXISTS (
+                    SELECT l.id FROM FileFolderLinkEntity l WHERE l.file.id = f.id
+              )
+            """)
+    List<FileEntity> findActiveInRoot(@Param("ownerId") UUID ownerId);
+
+    @Query("""
+            SELECT f FROM FileEntity f
+            WHERE f.owner.id = :ownerId
+              AND f.deleted = false
               AND (
                     (:folderId IS NULL AND NOT EXISTS (
                         SELECT l.id FROM FileFolderLinkEntity l WHERE l.file.id = f.id
@@ -134,4 +158,20 @@ public interface FileRepository extends JpaRepository<FileEntity, UUID> {
             """)
     List<UUID> findRootConflicts(@Param("ownerId") UUID ownerId, @Param("name") String name,
                                  @Param("excluded") UUID excluded);
+     @Query("""
+            SELECT l.folder.id, SUM(f.sizeBytes)
+            FROM FileFolderLinkEntity l
+            JOIN l.file f
+            WHERE f.owner.id = :ownerId
+              AND f.deleted = false
+              AND (l.folder.fullPath = :path
+                   OR SUBSTRING(l.folder.fullPath, 1, :length) = :prefix)
+            GROUP BY l.folder.id
+            """)
+    List<Object[]> sumSizeByFolderInSubtree(
+            @Param("ownerId") UUID ownerId,
+            @Param("path") String path,
+            @Param("prefix") String prefix,
+            @Param("length") int length
+    );
 }

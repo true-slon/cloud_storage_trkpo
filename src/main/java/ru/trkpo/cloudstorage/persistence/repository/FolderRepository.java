@@ -14,6 +14,24 @@ import java.util.UUID;
 public interface FolderRepository extends JpaRepository<FolderEntity, UUID> {
 
     List<FolderEntity> findByOwner_IdAndParentIsNullAndDeletedFalseOrderByNameAsc(UUID ownerId);
+    @Query("""
+            SELECT f FROM FolderEntity f
+            WHERE f.owner.id = :ownerId AND f.deleted = false
+              AND f.parent.id = :parentId
+            """)
+    List<FolderEntity> findActiveInFolder(
+            @Param("ownerId") UUID ownerId,
+            @Param("parentId") UUID parentId
+    );
+
+    @Query("""
+            SELECT f FROM FolderEntity f
+            WHERE f.owner.id = :ownerId AND f.deleted = false
+              AND f.parent IS NULL
+            """)
+    List<FolderEntity> findActiveInRoot(@Param("ownerId") UUID ownerId);
+
+    List<FolderEntity> findByOwner_IdAndParentIsNullOrderByNameAsc(UUID ownerId);
 
     List<FolderEntity> findByOwner_IdAndParent_IdAndDeletedFalseOrderByNameAsc(
             UUID ownerId,
@@ -57,6 +75,37 @@ public interface FolderRepository extends JpaRepository<FolderEntity, UUID> {
     int markDeleted(@Param("ownerId") UUID ownerId, @Param("folderIds") List<UUID> folderIds);
 
     List<FolderEntity> findByOwner_IdAndFullPathStartingWith(UUID ownerId, String fullPathPrefix);
+
+    @Query("""
+            SELECT f.id, f.parent.id
+            FROM FolderEntity f
+            WHERE f.owner.id = :ownerId AND f.deleted = false
+              AND (f.fullPath = :path
+                   OR SUBSTRING(f.fullPath, 1, :length) = :prefix)
+            """)
+    List<Object[]> findSubtreeNodes(
+            @Param("ownerId") UUID ownerId,
+            @Param("path") String path,
+            @Param("prefix") String prefix,
+            @Param("length") int length
+    );
+
+    List<FolderEntity> findByOwner_IdAndFullPathStartingWith(UUID ownerId, String prefix);
+
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            UPDATE FolderEntity f
+            SET f.fullPath = CONCAT(:newPrefix, SUBSTRING(f.fullPath, :cut))
+            WHERE f.owner.id = :ownerId AND f.deleted = false
+              AND SUBSTRING(f.fullPath, 1, :length) = :oldPrefix
+            """)
+    int replacePathPrefix(
+            @Param("ownerId") UUID ownerId,
+            @Param("oldPrefix") String oldPrefix,
+            @Param("newPrefix") String newPrefix,
+            @Param("length") int length,
+            @Param("cut") int cut
+    );
 
     @Query("""
             SELECT CASE WHEN COUNT(f) > 0 THEN true ELSE false END
