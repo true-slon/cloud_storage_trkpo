@@ -147,6 +147,9 @@ public class FileUploadService {
         if (!folder.getOwner().getId().equals(userId)) {
             throw new UploadException(UploadError.ACCESS_DENIED);
         }
+        if (folder.isDeleted()) {
+            throw new UploadException(UploadError.TARGET_FOLDER_NOT_FOUND);
+        }
         return folder;
     }
 

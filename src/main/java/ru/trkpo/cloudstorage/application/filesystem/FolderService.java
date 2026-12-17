@@ -62,6 +62,9 @@ public class FolderService {
     public FolderListingResponse list(UUID userId, UUID parentId, String ipAddress) {
         var context = new OperationContext(userId, "FOLDER_LIST", "FOLDER", parentId, ipAddress);
         try {
+            if (parentId != null) {
+                requireOwnedFolder(parentId, userId);
+            }
             String key = cacheKey(userId, parentId);
             var cached = cachePort.get(key);
             FolderListingResponse response = cached
@@ -133,8 +136,11 @@ public class FolderService {
         FolderEntity parent = parentId == null ? null : requireOwnedFolder(parentId, userId);
         String parentPath = parent == null ? "" : parent.getFullPath();
         var folders = parentId == null
-                ? folderRepository.findByOwner_IdAndParentIsNullOrderByNameAsc(userId)
-                : folderRepository.findByOwner_IdAndParent_IdOrderByNameAsc(userId, parentId);
+                ? folderRepository.findByOwner_IdAndParentIsNullAndDeletedFalseOrderByNameAsc(userId)
+                : folderRepository.findByOwner_IdAndParent_IdAndDeletedFalseOrderByNameAsc(
+                        userId,
+                        parentId
+                );
         var files = fileRepository.findVisibleInFolder(userId, parentId).stream()
                 .map(file -> FileItemResponse.from(file, parentId, parentPath))
                 .toList();
@@ -147,6 +153,9 @@ public class FolderService {
                 .orElseThrow(() -> new FolderException(FolderError.TARGET_FOLDER_NOT_FOUND));
         if (!folder.getOwner().getId().equals(userId)) {
             throw new FolderException(FolderError.ACCESS_DENIED);
+        }
+        if (folder.isDeleted()) {
+            throw new FolderException(FolderError.TARGET_FOLDER_NOT_FOUND);
         }
         return folder;
     }
