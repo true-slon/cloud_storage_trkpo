@@ -13,6 +13,7 @@ import {
   logout,
   moveObjects,
   moveToTrash,
+  downloadObjects,
   register,
   resumeSession,
   uploadFiles,
@@ -341,6 +342,26 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
     }
     setShowMoveDialog(false);
     setShowCopyDialog(true);
+  }
+
+  async function download(item?: DriveObject) {
+    const inSelection = !item
+      || selectedObjects.some((selected) => objectKey(selected) === objectKey(item));
+    const targets = inSelection ? selectedObjects : [item];
+    setBusy(true);
+    setNotice(null);
+    try {
+      await downloadObjects(targets.map((target) => ({
+        ...toObjectRef(target),
+        name: "folderName" in target
+          ? target.folderName
+          : [target.fileName, target.fileExtension].filter(Boolean).join(".")
+      })));
+    } catch (reason) {
+      setNotice({ text: messageFor(reason), tone: "error" });
+    } finally {
+      setBusy(false);
+    }
   }
 
   function openDeleteDialog(item?: DriveObject) {
@@ -719,6 +740,14 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
                     type="button"
                     className="button button-secondary"
                     disabled={busy}
+                    onClick={() => void download()}
+                  >
+                    Скачать
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    disabled={busy}
                     onClick={() => openDeleteDialog()}
                   >
                     Удалить
@@ -764,6 +793,7 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
                   onMove={() => openMoveDialog(folder)}
                   onCopy={() => openCopyDialog(folder)}
                   onDelete={() => openDeleteDialog(folder)}
+                  onDownload={() => void download(folder)}
                   onDragStart={startDragging}
                   onDrop={dropOnFolder}
                   onChanged={() => void loadData()}
@@ -778,6 +808,7 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
                   onMove={() => openMoveDialog(file)}
                   onCopy={() => openCopyDialog(file)}
                   onDelete={() => openDeleteDialog(file)}
+                  onDownload={() => void download(file)}
                   onDragStart={startDragging}
                   onChanged={() => void loadData()}
                 />
@@ -841,6 +872,7 @@ function FolderRow({
   onMove,
   onCopy,
   onDelete,
+  onDownload,
   onDragStart,
   onDrop,
   onChanged
@@ -852,11 +884,12 @@ function FolderRow({
   onMove: () => void;
   onCopy: () => void;
   onDelete: () => void;
+  onDownload: () => void;
   onDragStart: (event: DragEvent<HTMLDivElement>, item: DriveObject) => void;
   onDrop: (event: DragEvent<HTMLDivElement>, folder: FolderItem) => void;
   onChanged: () => void;
 }) {
-  const { onContextMenu, overlays } = useObjectActions(folder, { onChanged, onMove, onCopy, onDelete });
+  const { onContextMenu, overlays } = useObjectActions(folder, { onChanged, onMove, onCopy, onDelete, onDownload });
   return (
     <div
       className={`file-row folder-row${selected ? " is-selected" : ""}`}
@@ -901,6 +934,7 @@ function FileRow({
   onMove,
   onCopy,
   onDelete,
+  onDownload,
   onDragStart,
   onChanged
 }: {
@@ -910,10 +944,11 @@ function FileRow({
   onMove: () => void;
   onCopy: () => void;
   onDelete: () => void;
+  onDownload: () => void;
   onDragStart: (event: DragEvent<HTMLDivElement>, item: DriveObject) => void;
   onChanged: () => void;
 }) {
-  const { onContextMenu, overlays } = useObjectActions(file, { onChanged, onMove, onCopy, onDelete });
+  const { onContextMenu, overlays } = useObjectActions(file, { onChanged, onMove, onCopy, onDelete, onDownload });
   const extension = file.fileExtension ? `.${file.fileExtension}` : "";
   const icon = file.mimeType.startsWith("image/") ? "▧" : file.mimeType.startsWith("video/") ? "▷" : "▤";
   return (
