@@ -52,7 +52,7 @@ public class ObjectMoveItemService {
             UUID destinationFolderId,
             String ipAddress
     ) {
-        FolderEntity destination = requireOwnedFolder(
+        FolderEntity destination = destinationFolderId == null ? null : requireOwnedFolder(
                 destinationFolderId,
                 userId,
                 ObjectMoveError.TARGET_FOLDER_NOT_FOUND
@@ -70,6 +70,7 @@ public class ObjectMoveItemService {
             FolderEntity destination,
             String ipAddress
     ) {
+        UUID destinationId = destination == null ? null : destination.getId();
         UUID fileId = object.id();
         var file = fileRepository.findByIdAndOwner_Id(fileId, userId)
                 .orElseThrow(() -> missingOrForeignFile(fileId));
@@ -101,18 +102,20 @@ public class ObjectMoveItemService {
                 ? validateFileName(object.newName())
                 : file.getName();
         boolean renamed = !targetName.equals(file.getName());
-        if (folderRepository.existsSiblingNamed(userId, destination.getId(), targetName)
-                || fileRepository.existsInFolderWithNameExcludingFile(
+        if (folderRepository.existsSiblingNamed(userId, destinationId, targetName)
+                || (destination == null
+                ? !fileRepository.findRootConflicts(userId, targetName, fileId).isEmpty()
+                : fileRepository.existsInFolderWithNameExcludingFile(
                 userId,
-                destination.getId(),
+                destinationId,
                 targetName,
                 fileId
-        )) {
+        ))) {
             return conflictOrFail(replace);
         }
 
-        boolean alreadyOnlyInDestination = !links.isEmpty()
-                && links.stream().allMatch(link -> link.getFolder().getId().equals(destination.getId()));
+        boolean alreadyOnlyInDestination = destination == null ? links.isEmpty() : !links.isEmpty()
+                && links.stream().allMatch(link -> link.getFolder().getId().equals(destinationId));
         if (alreadyOnlyInDestination && !renamed) {
             return ObjectMoveStatus.UNCHANGED;
         }
@@ -123,18 +126,18 @@ public class ObjectMoveItemService {
         }
 
         var destinationLink = links.stream()
-                .filter(link -> link.getFolder().getId().equals(destination.getId()))
+                .filter(link -> link.getFolder().getId().equals(destinationId))
                 .findFirst();
         var linksToRemove = links.stream()
-                .filter(link -> !link.getFolder().getId().equals(destination.getId()))
+                .filter(link -> !link.getFolder().getId().equals(destinationId))
                 .toList();
         if (!linksToRemove.isEmpty()) {
             fileFolderLinkRepository.deleteAll(linksToRemove);
             fileFolderLinkRepository.flush();
         }
-        if (destinationLink.isEmpty()) {
+        if (destination != null && destinationLink.isEmpty()) {
             fileFolderLinkRepository.saveAndFlush(new FileFolderLinkEntity(
-                    new FileFolderLinkId(fileId, destination.getId()),
+                    new FileFolderLinkId(fileId, destinationId),
                     file,
                     destination,
                     clock.now()
@@ -146,7 +149,7 @@ public class ObjectMoveItemService {
         if (links.isEmpty()) {
             affectedFolderIds.add(null);
         }
-        affectedFolderIds.add(destination.getId());
+        affectedFolderIds.add(destinationId);
         invalidateListings(userId, affectedFolderIds);
         return ObjectMoveStatus.MOVED;
     }
@@ -157,6 +160,7 @@ public class ObjectMoveItemService {
             FolderEntity destination,
             String ipAddress
     ) {
+        UUID destinationId = destination == null ? null : destination.getId();
         UUID folderId = object.id();
         FolderEntity folder = requireOwnedFolder(folderId, userId, ObjectMoveError.OBJECT_NOT_FOUND);
         if (object.resolution() == MoveConflictResolution.SKIP) {
@@ -168,12 +172,11 @@ public class ObjectMoveItemService {
                 ? validateFolderName(object.newName())
                 : folder.getName();
         boolean renamed = !targetName.equals(folder.getName());
-        boolean alreadyInDestination = folder.getParent() != null
-                && folder.getParent().getId().equals(destination.getId());
+        boolean alreadyInDestination = folder.getParent() == null ? destination == null : folder.getParent().getId().equals(destinationId);
 
         String oldPath = folder.getFullPath();
-        String newPath = destination.getFullPath() + "/" + targetName;
-        String destinationPath = destination.getFullPath();
+        String newPath = (destination == null ? "" : destination.getFullPath()) + "/" + targetName;
+        String destinationPath = destination == null ? "" : destination.getFullPath();
         if (destinationPath.equals(oldPath) || destinationPath.startsWith(oldPath + "/")) {
             throw new ObjectMoveException(ObjectMoveError.CANNOT_MOVE_TO_SELF_OR_DESCENDANT);
         }
@@ -190,10 +193,11 @@ public class ObjectMoveItemService {
         }
         if (folderRepository.existsSiblingNamedExcludingFolder(
                 userId,
-                destination.getId(),
+                destinationId,
                 targetName,
                 folderId
-        ) || fileRepository.existsInFolderWithName(userId, destination.getId(), targetName)) {
+        ) || (destination == null ? fileRepository.existsAtRootWithName(userId, targetName)
+                : fileRepository.existsInFolderWithName(userId, destinationId, targetName))) {
             return conflictOrFail(replace);
         }
         if (alreadyInDestination && !renamed) {
@@ -222,7 +226,7 @@ public class ObjectMoveItemService {
 
         folderRepository.saveAllAndFlush(affectedFolders);
         affectedFolderIds.add(sourceParentId);
-        affectedFolderIds.add(destination.getId());
+        affectedFolderIds.add(destinationId);
         invalidateListings(userId, affectedFolderIds);
         return ObjectMoveStatus.MOVED;
     }
@@ -242,19 +246,22 @@ public class ObjectMoveItemService {
             Collection<String> movedObjectPaths,
             String ipAddress
     ) {
-        List<UUID> conflictingFileIds = excludedFileId == null
-                ? fileRepository.findIdsInFolderWithName(userId, destination.getId(), name)
+        UUID destinationId = destination == null ? null : destination.getId();
+        List<UUID> conflictingFileIds = destination == null
+                ? fileRepository.findRootConflicts(userId, name, excludedFileId)
+                : excludedFileId == null
+                ? fileRepository.findIdsInFolderWithName(userId, destinationId, name)
                 : fileRepository.findIdsInFolderWithNameExcludingFile(
                 userId,
-                destination.getId(),
+                destinationId,
                 name,
                 excludedFileId
         );
         List<FolderEntity> conflictingFolders = excludedFolderId == null
-                ? folderRepository.findSiblingsNamed(userId, destination.getId(), name)
+                ? folderRepository.findSiblingsNamed(userId, destinationId, name)
                 : folderRepository.findSiblingsNamedExcludingFolder(
                 userId,
-                destination.getId(),
+                destinationId,
                 name,
                 excludedFolderId
         );
@@ -336,10 +343,14 @@ public class ObjectMoveItemService {
     }
 
     private FolderEntity requireOwnedFolder(UUID folderId, UUID userId, ObjectMoveError missingError) {
-        return folderRepository.findByIdAndOwner_Id(folderId, userId)
+        FolderEntity folder = folderRepository.findByIdAndOwner_Id(folderId, userId)
                 .orElseThrow(() -> folderRepository.existsById(folderId)
                         ? new ObjectMoveException(ObjectMoveError.ACCESS_DENIED)
                         : new ObjectMoveException(missingError));
+        if (folder.isDeleted()) {
+            throw new ObjectMoveException(missingError);
+        }
+        return folder;
     }
 
     private ObjectMoveException missingOrForeignFile(UUID fileId) {

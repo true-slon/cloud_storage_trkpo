@@ -46,8 +46,8 @@ class ObjectMoveServiceTest {
         assertEquals(1, transactionManager.started);
         assertEquals(0, transactionManager.committed);
         assertEquals(1, transactionManager.rolledBack);
-        verify(itemService).move(userId, first, destinationId);
-        verify(itemService).move(userId, second, destinationId);
+        verify(itemService).move(userId, first, destinationId, IP_ADDRESS);
+        verify(itemService).move(userId, second, destinationId, IP_ADDRESS);
         verify(operationLogService).recordSuccess(org.mockito.ArgumentMatchers.any());
     }
 
@@ -66,8 +66,8 @@ class ObjectMoveServiceTest {
         assertEquals(1, transactionManager.started);
         assertEquals(0, transactionManager.committed);
         assertEquals(1, transactionManager.rolledBack);
-        verify(itemService).move(userId, first, destinationId);
-        verify(itemService).move(userId, second, destinationId);
+        verify(itemService).move(userId, first, destinationId, IP_ADDRESS);
+        verify(itemService).move(userId, second, destinationId, IP_ADDRESS);
     }
 
     @Test

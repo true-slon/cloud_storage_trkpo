@@ -14,6 +14,7 @@ import java.util.UUID;
 
 public interface FileRepository extends JpaRepository<FileEntity, UUID> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     Optional<FileEntity> findByIdAndOwner_Id(UUID id, UUID ownerId);
 
     @Query("""
@@ -37,7 +38,9 @@ public interface FileRepository extends JpaRepository<FileEntity, UUID> {
             @Param("folderId") UUID folderId
     );
 
-    List<FileEntity> findByIdIn(Collection<UUID> fileIds);
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT f FROM FileEntity f WHERE f.id IN :fileIds ORDER BY f.id")
+    List<FileEntity> findByIdIn(@Param("fileIds") Collection<UUID> fileIds);
 
     @Modifying
     @Transactional
@@ -121,4 +124,14 @@ public interface FileRepository extends JpaRepository<FileEntity, UUID> {
               )
             """)
     boolean existsAtRootWithName(@Param("ownerId") UUID ownerId, @Param("name") String name);
+
+    @Query("""
+            SELECT f.id FROM FileEntity f
+            WHERE f.owner.id = :ownerId AND f.deleted = false
+              AND (:excluded IS NULL OR f.id <> :excluded)
+              AND LOWER(TRIM(f.name)) = LOWER(:name)
+              AND NOT EXISTS (SELECT l.id FROM FileFolderLinkEntity l WHERE l.file.id = f.id)
+            """)
+    List<UUID> findRootConflicts(@Param("ownerId") UUID ownerId, @Param("name") String name,
+                                 @Param("excluded") UUID excluded);
 }

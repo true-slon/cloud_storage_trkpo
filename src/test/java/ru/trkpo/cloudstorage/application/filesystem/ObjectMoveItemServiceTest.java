@@ -25,6 +25,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -693,5 +694,122 @@ class ObjectMoveItemServiceTest {
                 createdAt,
                 createdAt
         );
+    }
+
+    @Test
+    void replacesFileAtRootBeforeRemovingSourceLink() {
+        UUID fileId = UUID.randomUUID();
+        UUID conflict = UUID.randomUUID();
+        FileEntity file = fileEntity(fileId, "report.pdf");
+        FolderEntity source = folder(UUID.randomUUID(), null, "source", "/source");
+        var sourceLink = link(fileId, source.getId(), file, source);
+        when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
+        when(linkRepository.findByFile_Id(fileId)).thenReturn(List.of(sourceLink));
+        when(fileRepository.findRootConflicts(userId, "report.pdf", fileId))
+                .thenReturn(List.of(conflict)).thenReturn(List.of());
+        when(trashService.moveToTrash(any())).thenReturn(new MoveToTrashResult(1));
+
+        var status = service.move(userId,
+                new ObjectReference(MoveObjectType.FILE, fileId, MoveConflictResolution.REPLACE, null),
+                null, IP_ADDRESS);
+
+        assertEquals(ObjectMoveStatus.MOVED, status);
+        InOrder order = inOrder(trashService, linkRepository);
+        order.verify(trashService).moveToTrash(
+                new MoveToTrashCommand(userId, List.of(conflict), List.of(), IP_ADDRESS));
+        order.verify(linkRepository).deleteAll(List.of(sourceLink));
+        verify(linkRepository, never()).saveAndFlush(any(FileFolderLinkEntity.class));
+    }
+
+    @Test
+    void movesFileIntoRootByRemovingItsFolderLinks() {
+        UUID fileId = UUID.randomUUID();
+        FolderEntity source = folder(UUID.randomUUID(), null, "source", "/source");
+        FileEntity file = fileEntity(fileId, "report.pdf");
+        FileFolderLinkEntity sourceLink = link(fileId, source.getId(), file, source);
+        when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
+        when(linkRepository.findByFile_Id(fileId)).thenReturn(List.of(sourceLink));
+
+        ObjectMoveStatus status = service.move(
+                userId,
+                new ObjectReference(MoveObjectType.FILE, fileId),
+                null, "127.0.0.1"
+        );
+
+        assertEquals(ObjectMoveStatus.MOVED, status);
+        verify(linkRepository).deleteAll(List.of(sourceLink));
+        verify(linkRepository, never()).saveAndFlush(any(FileFolderLinkEntity.class));
+        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, source.getId()));
+        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, null));
+    }
+
+    @Test
+    void movingFileAlreadyInRootToRootIsUnchanged() {
+        UUID fileId = UUID.randomUUID();
+        FileEntity file = fileEntity(fileId, "report.pdf");
+        when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
+        when(linkRepository.findByFile_Id(fileId)).thenReturn(List.of());
+
+        ObjectMoveStatus status = service.move(
+                userId,
+                new ObjectReference(MoveObjectType.FILE, fileId),
+                null, "127.0.0.1"
+        );
+
+        assertEquals(ObjectMoveStatus.UNCHANGED, status);
+        verifyNoInteractions(cacheInvalidator);
+        verify(linkRepository, never()).deleteAll(any());
+        verify(linkRepository, never()).saveAndFlush(any(FileFolderLinkEntity.class));
+    }
+
+    @Test
+    void movesFolderIntoRootAndRewritesEveryDescendantPath() {
+        UUID sourceParentId = UUID.randomUUID();
+        UUID folderId = UUID.randomUUID();
+        Instant createdAt = Instant.parse("2020-02-03T04:05:06Z");
+        FolderEntity sourceParent = folder(sourceParentId, null, "old", "/old");
+        FolderEntity source = folder(folderId, sourceParent, "reports", "/old/reports", createdAt);
+        FolderEntity child = folder(UUID.randomUUID(), source, "2025", "/old/reports/2025", createdAt);
+        FolderEntity grandchild = folder(UUID.randomUUID(), child, "final", "/old/reports/2025/final", createdAt);
+        when(folderRepository.findByIdAndOwner_Id(folderId, userId)).thenReturn(Optional.of(source));
+        when(folderRepository.findByOwner_IdAndFullPathStartingWith(userId, "/old/reports/"))
+                .thenReturn(List.of(child, grandchild));
+        when(clock.now()).thenReturn(Instant.parse("2026-02-03T04:05:06Z"));
+
+        ObjectMoveStatus status = service.move(
+                userId,
+                new ObjectReference(MoveObjectType.FOLDER, folderId),
+                null, "127.0.0.1"
+        );
+
+        assertEquals(ObjectMoveStatus.MOVED, status);
+        assertNull(source.getParent());
+        assertEquals("/reports", source.getFullPath());
+        assertEquals("/reports/2025", child.getFullPath());
+        assertEquals("/reports/2025/final", grandchild.getFullPath());
+        verify(folderRepository).saveAllAndFlush(List.of(source, child, grandchild));
+        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, sourceParentId));
+        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, null));
+        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, folderId));
+        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, child.getId()));
+        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, grandchild.getId()));
+    }
+
+    @Test
+    void movingFolderAlreadyInRootToRootIsUnchanged() {
+        UUID folderId = UUID.randomUUID();
+        FolderEntity source = folder(folderId, null, "reports", "/reports");
+        when(folderRepository.findByIdAndOwner_Id(folderId, userId)).thenReturn(Optional.of(source));
+
+        ObjectMoveStatus status = service.move(
+                userId,
+                new ObjectReference(MoveObjectType.FOLDER, folderId),
+                null, "127.0.0.1"
+        );
+
+        assertEquals(ObjectMoveStatus.UNCHANGED, status);
+        verify(folderRepository, never()).findByOwner_IdAndFullPathStartingWith(eq(userId), any());
+        verify(folderRepository, never()).saveAllAndFlush(any());
+        verifyNoInteractions(cacheInvalidator);
     }
 }
