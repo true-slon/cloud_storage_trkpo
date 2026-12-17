@@ -6,9 +6,11 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
+import ru.trkpo.cloudstorage.persistence.entity.FilePreviewStatus;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface FileRepository extends JpaRepository<FileEntity, UUID> {
@@ -46,6 +48,16 @@ public interface FileRepository extends JpaRepository<FileEntity, UUID> {
     @Transactional
     @Query("""
             UPDATE FileEntity f
+            SET f.previewStatus = :status, f.previewStorageKey = :storageKey
+            WHERE f.id = :fileId
+            """)
+    int updatePreviewStatus(
+            @Param("fileId") UUID fileId,
+            @Param("status") FilePreviewStatus status,
+            @Param("storageKey") String storageKey
+    );
+
+    Optional<FileEntity> findByIdAndOwner_IdAndDeletedFalse(UUID fileId, UUID ownerId);
             SET f.deleted = true
             WHERE f.owner.id = :ownerId
               AND f.id IN :fileIds

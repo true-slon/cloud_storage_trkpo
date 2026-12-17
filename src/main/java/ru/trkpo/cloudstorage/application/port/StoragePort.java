@@ -11,6 +11,10 @@ public interface StoragePort {
      */
     InputStream retrieve(String key);
 
+    InputStream retrieveRange(String key, long offset, long length);
+
+    long size(String key);
+
     void delete(String key);
 
     boolean exists(String key);

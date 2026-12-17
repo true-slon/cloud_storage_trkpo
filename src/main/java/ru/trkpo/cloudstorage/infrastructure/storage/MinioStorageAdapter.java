@@ -82,6 +82,45 @@ public class MinioStorageAdapter implements StoragePort {
     }
 
     @Override
+    public InputStream retrieveRange(String key, long offset, long length) {
+        requireKey(key);
+        if (offset < 0 || length < 1) {
+            throw new IllegalArgumentException("offset must be non-negative and length must be positive");
+        }
+        return readRegistry.open(key, () -> openRange(key, offset, length));
+    }
+
+    private InputStream openRange(String key, long offset, long length) {
+        try {
+            return client.getObject(GetObjectArgs.builder()
+                    .bucket(properties.bucket())
+                    .object(key)
+                    .offset(offset)
+                    .length(length)
+                    .build());
+        } catch (ErrorResponseException | InsufficientDataException | InternalException
+                 | InvalidKeyException | InvalidResponseException | IOException
+                 | NoSuchAlgorithmException | ServerException | XmlParserException e) {
+            throw failure("retrieve range from", key, e);
+        }
+    }
+
+    @Override
+    public long size(String key) {
+        requireKey(key);
+        try {
+            return client.statObject(StatObjectArgs.builder()
+                    .bucket(properties.bucket())
+                    .object(key)
+                    .build()).size();
+        } catch (ErrorResponseException | InsufficientDataException | InternalException
+                 | InvalidKeyException | InvalidResponseException | IOException
+                 | NoSuchAlgorithmException | ServerException | XmlParserException e) {
+            throw failure("get size of", key, e);
+        }
+    }
+
+    @Override
     public void delete(String key) {
         requireKey(key);
         readRegistry.deleteWhenIdle(key, () -> deleteObject(key));
