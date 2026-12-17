@@ -535,6 +535,21 @@ export async function downloadObjects(
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+export async function getFilePreview(fileId: string): Promise<{ blob: Blob }> {
+  const path = `/api/files/${encodeURIComponent(fileId)}/preview`;
+  let response = await fetch(path, withAccessToken({}));
+  if (response.status === 401 && localStorage.getItem(REFRESH_TOKEN_KEY)) {
+    try {
+      await refreshSession();
+      response = await fetch(path, withAccessToken({}));
+    } catch {
+      clearSession();
+    }
+  }
+  if (!response.ok) await readResponse<never>(response);
+  return { blob: await response.blob() };
+}
+
 async function send<T>(
   path: string,
   init: RequestInit,

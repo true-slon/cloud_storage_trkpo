@@ -17,6 +17,7 @@ interface UseObjectActionsOptions {
   onCopy?: () => void;
   onDelete?: () => void;
   onDownload?: () => void;
+  onPreview?: () => void;
 }
 
 export default function useObjectActions(
@@ -45,6 +46,9 @@ export default function useObjectActions(
   }, []);
 
   const items = [
+    ...(options.onPreview
+      ? [{ key: "preview", label: "Открыть", icon: "👁", onSelect: () => options.onPreview?.() }]
+      : []),
     { key: "download", label: "Скачать", icon: "⬇", onSelect: () => options.onDownload?.() },
     { key: "move", label: "Переместить", icon: "↗", onSelect: () => options.onMove?.() },
     { key: "copy", label: "Копировать", icon: "⧉", onSelect: () => options.onCopy?.() },

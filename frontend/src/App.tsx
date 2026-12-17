@@ -33,6 +33,7 @@ import useObjectActions from "./hooks/useObjectActions";
 import FolderPickerDialog from "./components/FolderPickerDialog";
 import MoveConflictDialog from "./components/MoveConflictDialog";
 import DeleteDialog from "./components/DeleteDialog";
+import FilePreviewDialog from "./components/FilePreviewDialog";
 import TrashPage from "./components/TrashPage";
 import { toObjectRef } from "./utils/objectModel";
 import { AUTH_MESSAGES, validateEmail, validatePassword } from "./utils/authValidation";
@@ -228,6 +229,7 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
       onSignOut();
     }
   });
+  const [previewFile, setPreviewFile] = useState<FileItem | null>(null);
   const currentFolder = breadcrumbs.at(-1) ?? null;
   const activeMoveConflict = moveConflictFlow?.conflicts[0] ?? null;
 
@@ -809,6 +811,7 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
                   onCopy={() => openCopyDialog(file)}
                   onDelete={() => openDeleteDialog(file)}
                   onDownload={() => void download(file)}
+                  onPreview={() => setPreviewFile(file)}
                   onDragStart={startDragging}
                   onChanged={() => void loadData()}
                 />
@@ -828,6 +831,9 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
               onClose={() => setShowCopyDialog(false)}
               onSelect={(targetFolderId) => void copyToFolder(selectedObjects, targetFolderId)}
             />
+          )}
+          {previewFile && (
+            <FilePreviewDialog file={previewFile} onClose={() => setPreviewFile(null)} />
           )}
           {!!deleteTargets.length && (
             <DeleteDialog
@@ -935,6 +941,7 @@ function FileRow({
   onCopy,
   onDelete,
   onDownload,
+  onPreview,
   onDragStart,
   onChanged
 }: {
@@ -945,10 +952,11 @@ function FileRow({
   onCopy: () => void;
   onDelete: () => void;
   onDownload: () => void;
+  onPreview: () => void;
   onDragStart: (event: DragEvent<HTMLDivElement>, item: DriveObject) => void;
   onChanged: () => void;
 }) {
-  const { onContextMenu, overlays } = useObjectActions(file, { onChanged, onMove, onCopy, onDelete, onDownload });
+  const { onContextMenu, overlays } = useObjectActions(file, { onChanged, onMove, onCopy, onDelete, onDownload, onPreview });
   const extension = file.fileExtension ? `.${file.fileExtension}` : "";
   const icon = file.mimeType.startsWith("image/") ? "▧" : file.mimeType.startsWith("video/") ? "▷" : "▤";
   return (
@@ -956,6 +964,7 @@ function FileRow({
       className={`file-row${selected ? " is-selected" : ""}`}
       draggable
       onClick={(event: MouseEvent<HTMLDivElement>) => onSelect(event.ctrlKey || event.metaKey)}
+      onDoubleClick={onPreview}
       onContextMenu={(event) => {
         if (!selected) onSelect(false);
         onContextMenu(event);
