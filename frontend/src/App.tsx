@@ -28,6 +28,7 @@ import useObjectActions from "./hooks/useObjectActions";
 import FolderPickerDialog from "./components/FolderPickerDialog";
 import MoveConflictDialog from "./components/MoveConflictDialog";
 import DeleteDialog from "./components/DeleteDialog";
+import TrashPage from "./components/TrashPage";
 import { toObjectRef } from "./utils/objectModel";
 
 type AuthMode = "login" | "register";
@@ -173,6 +174,7 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
   const [showCopyDialog, setShowCopyDialog] = useState(false);
   const [deleteTargets, setDeleteTargets] = useState<DriveObject[]>([]);
   const [moveConflictFlow, setMoveConflictFlow] = useState<MoveConflictFlow | null>(null);
+  const [view, setView] = useState<"files" | "trash">("files");
   const currentFolder = breadcrumbs.at(-1) ?? null;
   const activeMoveConflict = moveConflictFlow?.conflicts[0] ?? null;
 
@@ -513,12 +515,29 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
     if (draggedObjects.length) void moveToFolder(draggedObjects, folder.id);
   }
 
+  function switchView(next: "files" | "trash") {
+    setSelectedObjects([]);
+    setNotice(null);
+    setView(next);
+  }
+
   return (
     <div className="drive-shell">
       <aside className="sidebar">
         <div className="brand"><span className="brand-mark">☁</span><span>облако</span></div>
         <div className="side-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
-        <button className="nav-item nav-active"><span className="nav-icon">▦</span>Мои файлы</button>
+        <button
+          className={`nav-item ${view === "files" ? "nav-active" : ""}`}
+          onClick={() => switchView("files")}
+        >
+          <span className="nav-icon">▦</span>Мои файлы
+        </button>
+        <button
+          className={`nav-item ${view === "trash" ? "nav-active" : ""}`}
+          onClick={() => switchView("trash")}
+        >
+          <span className="nav-icon">🗑</span>Корзина
+        </button>
         <div className="sidebar-spacer" />
         <div className="quota-card">
           <div className="quota-heading"><span>Хранилище</span><span>◫</span></div>
@@ -542,9 +561,16 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
         <header className="topbar">
           <div className="mobile-brand"><span className="brand-mark">☁</span> облако</div>
           <div className="topbar-caption">Личное пространство</div>
+          <button
+            className="button button-quiet mobile-signout"
+            onClick={() => switchView(view === "files" ? "trash" : "files")}
+          >
+            {view === "files" ? "Корзина" : "Мои файлы"}
+          </button>
           <button className="button button-quiet mobile-signout" onClick={handleSignOut}>Выйти</button>
         </header>
         <section className="content">
+          {view === "trash" ? <TrashPage onChanged={() => void loadData()} /> : (<>
           <div className="page-heading">
             <div>
               <p className="eyebrow">ВАША БИБЛИОТЕКА</p>
@@ -725,6 +751,8 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
               onCancel={cancelMoveConflicts}
             />
           )}
+
+          </>)}
 
           <footer className="page-footer">
             <span>Cloud Storage · локальная версия</span>
