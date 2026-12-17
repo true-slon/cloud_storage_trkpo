@@ -12,6 +12,7 @@ import ru.trkpo.cloudstorage.application.filesystem.FolderException;
 import ru.trkpo.cloudstorage.web.api.ApiProblem;
 import ru.trkpo.cloudstorage.web.objects.RenameController;
 import ru.trkpo.cloudstorage.web.objects.ObjectNameController;
+import ru.trkpo.cloudstorage.web.objects.PropertiesController;
 import ru.trkpo.cloudstorage.web.security.AccessTokenFilter;
 
 import java.util.UUID;
@@ -19,7 +20,8 @@ import java.util.UUID;
 @RestControllerAdvice(assignableTypes = {
         FolderController.class,
         ObjectNameController.class,
-        RenameController.class
+        RenameController.class,
+        PropertiesController.class
 })
 public class FolderExceptionHandler {
 

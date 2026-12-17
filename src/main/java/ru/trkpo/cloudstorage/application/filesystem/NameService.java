@@ -172,6 +172,7 @@ public class NameService {
             return;
         }
         FolderEntity folder = folderRepository.findById(folderId)
+                .filter(candidate -> !candidate.isDeleted())
                 .orElseThrow(() -> new FolderException(FolderError.TARGET_FOLDER_NOT_FOUND));
         if (!folder.getOwner().getId().equals(userId)) {
             throw new FolderException(FolderError.ACCESS_DENIED);

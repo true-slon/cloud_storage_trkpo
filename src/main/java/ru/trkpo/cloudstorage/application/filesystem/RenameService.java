@@ -128,6 +128,7 @@ public class RenameService {
         );
         try {
             FolderEntity folder = folderRepository.findById(folderId)
+                .filter(candidate -> !candidate.isDeleted())
                     .orElseThrow(() -> new FolderException(FolderError.OBJECT_NOT_FOUND));
             if (!Objects.equals(folder.getOwner().getId(), userId)) {
                 throw new FolderException(FolderError.ACCESS_DENIED);
