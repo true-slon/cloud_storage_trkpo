@@ -187,6 +187,24 @@ abstract class ObjectCopyTestSupport {
         }
 
         @Override
+        public InputStream retrieveRange(String key, long offset, long length) {
+            byte[] content = objects.get(key);
+            if (content == null) {
+                throw new StoragePortException("missing test object");
+            }
+            return new ByteArrayInputStream(content, Math.toIntExact(offset), Math.toIntExact(length));
+        }
+
+        @Override
+        public long size(String key) {
+            byte[] content = objects.get(key);
+            if (content == null) {
+                throw new StoragePortException("missing test object");
+            }
+            return content.length;
+        }
+
+        @Override
         public void delete(String key) {
             deletedKeys.add(key);
             objects.remove(key);

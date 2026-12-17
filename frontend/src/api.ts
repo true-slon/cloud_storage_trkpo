@@ -155,12 +155,6 @@ export async function resumeSession(): Promise<boolean> {
     return false;
   }
 
-  function hasSavedSession(): boolean {
-    return Boolean(
-      localStorage.getItem(ACCESS_TOKEN_KEY)
-        && localStorage.getItem(REFRESH_TOKEN_KEY)
-    );
-  }
 }
 
 export async function login(email: string, password: string): Promise<void> {
@@ -559,4 +553,19 @@ async function readResponse<T>(response: Response): Promise<T> {
     );
   }
   return body as T;
+}
+
+export interface SearchResult {
+  id: string;
+  type: "FILE" | "FOLDER";
+  name: string;
+  fullPath: string;
+  mimeType: string | null;
+  fileSizeBytes: number | null;
+  updatedAt: string;
+}
+
+export function searchObjects(query: string, signal: AbortSignal): Promise<SearchResult[]> {
+  const params = new URLSearchParams({ q: query });
+  return request<SearchResult[]>(`/api/search?${params}`, { signal });
 }

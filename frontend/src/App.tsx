@@ -24,6 +24,9 @@ import {
   type StorageQuota,
   type UserProfile
 } from "./api";
+import SearchBar from "./components/SearchBar";
+import SearchResults from "./components/SearchResults";
+import useSearch from "./hooks/useSearch";
 import useObjectActions from "./hooks/useObjectActions";
 import FolderPickerDialog from "./components/FolderPickerDialog";
 import MoveConflictDialog from "./components/MoveConflictDialog";
@@ -216,6 +219,13 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
   const [deleteTargets, setDeleteTargets] = useState<DriveObject[]>([]);
   const [moveConflictFlow, setMoveConflictFlow] = useState<MoveConflictFlow | null>(null);
   const [view, setView] = useState<"files" | "trash">("files");
+  const [searchQuery, setSearchQuery] = useState("");
+  const search = useSearch(view === "files" ? searchQuery : "", {
+    onUnauthorized: () => {
+      clearSession();
+      onSignOut();
+    }
+  });
   const currentFolder = breadcrumbs.at(-1) ?? null;
   const activeMoveConflict = moveConflictFlow?.conflicts[0] ?? null;
 
@@ -725,7 +735,10 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
             </div>
           </div>
 
-          {loading ? (
+          <SearchBar value={searchQuery} onChange={setSearchQuery} />
+          {searchQuery.trim() ? (
+            <SearchResults query={searchQuery} state={search} errorText={messageFor(search.error)} />
+          ) : loading ? (
             <div className="loading-state"><span className="spinner" />Загружаем файлы…</div>
           ) : !listing || (!listing.folders.length && !listing.files.length) ? (
             <div className="empty-state">
@@ -987,6 +1000,10 @@ function copyErrorMessage(reason: unknown): string {
     if (reason.code === "CANNOT_MOVE_TO_SELF_OR_DESCENDANT") {
       return "Нельзя поместить папку в саму себя или в её подпапку";
     }
+  }
+  return messageFor(reason);
+}
+
 function loginMessageFor(reason: unknown): string {
   if (
     reason instanceof ApiError
