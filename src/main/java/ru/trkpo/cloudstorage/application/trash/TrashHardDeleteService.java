@@ -59,7 +59,7 @@ public class TrashHardDeleteService {
 
     @Transactional
     public PermanentDeleteResult deleteOne(UUID userId, UUID trashEntryId, String ipAddress) {
-        TrashEntryEntity entry = trashEntryRepository.findByIdAndOwner_Id(trashEntryId, userId)
+        TrashEntryEntity entry = trashEntryRepository.lockByIdAndOwnerId(trashEntryId, userId)
                 .orElseThrow(() -> new TrashException(TrashError.TRASH_ENTRY_NOT_FOUND));
         return deleteEntries(userId, List.of(entry), ipAddress);
     }
@@ -68,8 +68,20 @@ public class TrashHardDeleteService {
     public PermanentDeleteResult emptyTrash(UUID userId, String ipAddress) {
         return deleteEntries(
                 userId,
-                trashEntryRepository.findByOwner_IdOrderByDeletedAtDesc(userId),
+                trashEntryRepository.lockAllByOwnerId(userId),
                 ipAddress
+        );
+    }
+
+    @Transactional
+    public PermanentDeleteResult deleteExpiredEntries(UUID userId, Collection<UUID> trashEntryIds) {
+        if (trashEntryIds.isEmpty()) {
+            return new PermanentDeleteResult(0, 0, 0);
+        }
+        return deleteEntries(
+                userId,
+                trashEntryRepository.lockByIdInAndOwnerId(trashEntryIds, userId),
+                null
         );
     }
 
