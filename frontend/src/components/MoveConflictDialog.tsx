@@ -73,10 +73,7 @@ export default function MoveConflictDialog({
       <p className="move-conflict-copy">
         В папке назначения уже есть {isFile ? "файл" : "папка"} «{object.name}».
       </p>
-      <p className="move-conflict-warning" role="note">
-        Замена пока не поддерживается сервером: существующий объект останется без изменений.
-        Для завершения выберите «Пропустить» или «Переименовать».
-      </p>
+      <p className="move-conflict-warning" role="note">При замене прежний объект попадёт в корзину.</p>
       {message && (
         <p className="field-error" id="move-conflict-server-error" role="alert">{message}</p>
       )}

@@ -318,6 +318,13 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
         await loadData();
       }
     } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 404) {
+        setSelectedObjects([]);
+        setMoveConflictFlow(null);
+        setNotice({ text: messageFor(reason), tone: "error" });
+        await loadData();
+        return;
+      }
       setNotice({ text: messageFor(reason), tone: "error" });
     } finally {
       setBusy(false);
@@ -353,7 +360,7 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
           ...flow,
           replaceUnavailable: flow.replaceUnavailable || replaceUnavailable,
           message: replaceUnavailable
-            ? "Сервер пока не выполняет замену: существующий объект не изменён. Выберите «Пропустить» или «Переименовать»."
+            ? "Не удалось заменить объект в папке назначения. Выберите «Пропустить» или «Переименовать»."
             : "Это название уже занято в папке назначения. Укажите другое."
         });
         return;
@@ -377,6 +384,13 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
       setNotice({ text: moveSummary(nextFlow), tone: "success" });
       await loadData();
     } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 404) {
+        setSelectedObjects([]);
+        setMoveConflictFlow(null);
+        setNotice({ text: messageFor(reason), tone: "error" });
+        await loadData();
+        return;
+      }
       setMoveConflictFlow({ ...flow, message: messageFor(reason) });
     } finally {
       setBusy(false);
