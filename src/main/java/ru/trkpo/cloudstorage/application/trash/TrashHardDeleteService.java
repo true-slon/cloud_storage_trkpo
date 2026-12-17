@@ -1,13 +1,12 @@
 package ru.trkpo.cloudstorage.application.trash;
 
 import org.springframework.stereotype.Service;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import ru.trkpo.cloudstorage.application.audit.OperationContext;
 import ru.trkpo.cloudstorage.application.audit.OperationLogService;
 import ru.trkpo.cloudstorage.application.cache.CacheInvalidator;
 import ru.trkpo.cloudstorage.application.filesystem.FolderService;
-import ru.trkpo.cloudstorage.application.port.StoragePort;
-import ru.trkpo.cloudstorage.application.port.StoragePortException;
 import ru.trkpo.cloudstorage.application.quota.QuotaService;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FolderEntity;
@@ -33,7 +32,7 @@ public class TrashHardDeleteService {
     private final FileRepository fileRepository;
     private final FolderRepository folderRepository;
     private final FileFolderLinkRepository fileFolderLinkRepository;
-    private final StoragePort storagePort;
+    private final JdbcTemplate jdbc;
     private final QuotaService quotaService;
     private final CacheInvalidator cacheInvalidator;
     private final OperationLogService operationLogService;
@@ -43,7 +42,7 @@ public class TrashHardDeleteService {
             FileRepository fileRepository,
             FolderRepository folderRepository,
             FileFolderLinkRepository fileFolderLinkRepository,
-            StoragePort storagePort,
+            JdbcTemplate jdbc,
             QuotaService quotaService,
             CacheInvalidator cacheInvalidator,
             OperationLogService operationLogService
@@ -52,7 +51,7 @@ public class TrashHardDeleteService {
         this.fileRepository = fileRepository;
         this.folderRepository = folderRepository;
         this.fileFolderLinkRepository = fileFolderLinkRepository;
-        this.storagePort = storagePort;
+        this.jdbc = jdbc;
         this.quotaService = quotaService;
         this.cacheInvalidator = cacheInvalidator;
         this.operationLogService = operationLogService;
@@ -127,14 +126,10 @@ public class TrashHardDeleteService {
                 .reduce(0L, Math::addExact);
         evictListings(userId, folders, folderRoots, filesById.values());
 
-        try {
-            for (FileEntity file : filesById.values()) {
-                deleteObject(file.getStorageObjectKey());
-                deleteObject("previews/" + file.getId() + ".webp");
-                deleteObject("previews/" + file.getId() + ".webm");
-            }
-        } catch (StoragePortException exception) {
-            throw new TrashException(TrashError.STORAGE_UNAVAILABLE, exception);
+        for (FileEntity file : filesById.values()) {
+            queueDeletion(file.getStorageObjectKey());
+            queueDeletion("previews/" + file.getId() + ".webp");
+            queueDeletion("previews/" + file.getId() + ".webm");
         }
 
         trashEntryRepository.deleteAll(entries);
@@ -149,10 +144,12 @@ public class TrashHardDeleteService {
         );
     }
 
-    private void deleteObject(String key) {
-        if (storagePort.exists(key)) {
-            storagePort.delete(key);
-        }
+    private void queueDeletion(String key) {
+        jdbc.update("""
+                INSERT INTO pending_storage_cleanup (object_key, next_attempt_at)
+                VALUES (?, CURRENT_TIMESTAMP)
+                ON CONFLICT (object_key) DO NOTHING
+                """, key);
     }
 
     private static List<FolderEntity> rootFoldersToDelete(

@@ -34,7 +34,9 @@ public interface FileRepository extends JpaRepository<FileEntity, UUID> {
             @Param("folderId") UUID folderId
     );
 
-    List<FileEntity> findByIdIn(Collection<UUID> fileIds);
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT f FROM FileEntity f WHERE f.id IN :fileIds ORDER BY f.id")
+    List<FileEntity> findByIdIn(@Param("fileIds") Collection<UUID> fileIds);
 
     @Modifying
     @Transactional
