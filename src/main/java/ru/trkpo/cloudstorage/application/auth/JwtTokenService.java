@@ -3,13 +3,10 @@ package ru.trkpo.cloudstorage.application.auth;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.io.Decoders;
-import io.jsonwebtoken.security.Keys;
-import org.springframework.beans.factory.annotation.Value;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import ru.trkpo.cloudstorage.application.port.ClockPort;
 
-import javax.crypto.SecretKey;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -17,8 +14,10 @@ import java.time.Duration;
 import java.util.Date;
 import java.util.HexFormat;
 import java.util.UUID;
+import javax.crypto.SecretKey;
 
 @Component
+@RequiredArgsConstructor
 public class JwtTokenService {
 
     private static final Duration ACCESS_TOKEN_LIFETIME = Duration.ofHours(1);
@@ -27,18 +26,6 @@ public class JwtTokenService {
     private final SecretKey signingKey;
     private final ClockPort clock;
     private final SecureRandom secureRandom = new SecureRandom();
-
-    public JwtTokenService(
-            @Value("${cloud-storage.auth.jwt-secret:}") String configuredSecret,
-            ClockPort clock
-    ) {
-        if (configuredSecret == null || configuredSecret.isBlank()) {
-            this.signingKey = Jwts.SIG.HS256.key().build();
-        } else {
-            this.signingKey = Keys.hmacShaKeyFor(Decoders.BASE64.decode(configuredSecret));
-        }
-        this.clock = clock;
-    }
 
     public String createAccessToken(UUID userId, UUID sessionId) {
         var issuedAt = clock.now();

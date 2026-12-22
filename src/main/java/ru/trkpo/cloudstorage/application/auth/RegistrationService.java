@@ -1,49 +1,37 @@
 package ru.trkpo.cloudstorage.application.auth;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.trkpo.cloudstorage.application.audit.OperationContext;
 import ru.trkpo.cloudstorage.application.audit.OperationLogService;
-import ru.trkpo.cloudstorage.application.quota.StorageQuotaPolicy;
 import ru.trkpo.cloudstorage.application.port.ClockPort;
 import ru.trkpo.cloudstorage.application.port.IdGeneratorPort;
+import ru.trkpo.cloudstorage.application.quota.StorageQuotaPolicy;
+import ru.trkpo.cloudstorage.application.storage.UserStorage;
 import ru.trkpo.cloudstorage.persistence.entity.UserEntity;
-import ru.trkpo.cloudstorage.persistence.repository.UserRepository;
 
 import java.util.Objects;
 
 @Service
+@RequiredArgsConstructor
 public class RegistrationService {
 
     private static final String EMAIL_UNIQUE_CONSTRAINT = "ux_dat_users_email_lower";
 
-    private final UserRepository userRepository;
+    private final UserStorage userStorage;
     private final PasswordEncoder passwordEncoder;
     private final IdGeneratorPort idGenerator;
     private final ClockPort clock;
     private final OperationLogService operationLogService;
 
-    public RegistrationService(
-            UserRepository userRepository,
-            PasswordEncoder passwordEncoder,
-            IdGeneratorPort idGenerator,
-            ClockPort clock,
-            OperationLogService operationLogService
-    ) {
-        this.userRepository = userRepository;
-        this.passwordEncoder = passwordEncoder;
-        this.idGenerator = idGenerator;
-        this.clock = clock;
-        this.operationLogService = operationLogService;
-    }
-
     @Transactional
     public RegisteredUser register(RegistrationCommand command) {
         Objects.requireNonNull(command, "command must not be null");
         String email = command.email().strip();
-        if (userRepository.existsByEmailIgnoreCase(email)) {
+        if (userStorage.emailExists(email)) {
             throw new RegistrationException(RegistrationError.USER_ALREADY_EXISTS);
         }
 
@@ -59,7 +47,7 @@ public class RegistrationService {
         );
 
         try {
-            userRepository.saveAndFlush(user);
+            userStorage.create(user);
         } catch (DataIntegrityViolationException exception) {
             if (isEmailUniqueConstraintViolation(exception)) {
                 throw new RegistrationException(RegistrationError.USER_ALREADY_EXISTS);
