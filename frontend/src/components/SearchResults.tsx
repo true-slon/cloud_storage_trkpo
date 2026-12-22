@@ -1,4 +1,4 @@
-import { formatDateTime, formatSize } from "../utils/format";
+import { formatDateTime, formatFileType, formatSize } from "../utils/format";
 import type { SearchState } from "../hooks/useSearch";
 import type { SearchResult } from "../api";
 
@@ -57,7 +57,7 @@ export default function SearchResults({
               </button>
             </span>
           </span>
-          <span className="file-type">{result.type === "FOLDER" ? "Папка" : result.mimeType ?? "Файл"}</span>
+          <span className="file-type">{result.type === "FOLDER" ? "Папка" : formatFileType(result.mimeType)}</span>
           <span className="file-size">{result.fileSizeBytes === null ? "—" : formatSize(result.fileSizeBytes)}</span>
           <span className="file-date">{formatDateTime(result.updatedAt)}</span>
         </div>

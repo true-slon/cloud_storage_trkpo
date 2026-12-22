@@ -6,6 +6,7 @@ import {
   type SyntheticEvent
 } from "react";
 import type { FileItem, FolderItem } from "../api";
+import ShareDialog from "../components/ShareDialog";
 import ContextMenu from "../components/ContextMenu";
 import RenameDialog from "../components/RenameDialog";
 import PropertiesDialog from "../components/PropertiesDialog";
@@ -13,6 +14,7 @@ import { toObjectRef } from "../utils/objectModel";
 
 interface UseObjectActionsOptions {
   onChanged?: () => void;
+  onMissing: (reason: unknown) => void;
   onMove?: () => void;
   onCopy?: () => void;
   onDelete?: () => void;
@@ -22,11 +24,11 @@ interface UseObjectActionsOptions {
 
 export default function useObjectActions(
   item: FileItem | FolderItem,
-  options: UseObjectActionsOptions = {}
+  options: UseObjectActionsOptions
 ) {
   const object = useMemo(() => toObjectRef(item), [item]);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const [dialog, setDialog] = useState<"rename" | "properties" | null>(null);
+  const [dialog, setDialog] = useState<"rename" | "properties" | "share" | null>(null);
 
   const onContextMenu = useCallback((event: ReactMouseEvent) => {
     event.preventDefault();
@@ -49,6 +51,7 @@ export default function useObjectActions(
     ...(options.onPreview
       ? [{ key: "preview", label: "Открыть", icon: "👁", onSelect: () => options.onPreview?.() }]
       : []),
+    { key: "share", label: "Публичная ссылка", icon: "↗", onSelect: () => setDialog("share") },
     { key: "download", label: "Скачать", icon: "⬇", onSelect: () => options.onDownload?.() },
     { key: "move", label: "Переместить", icon: "↗", onSelect: () => options.onMove?.() },
     { key: "copy", label: "Копировать", icon: "⧉", onSelect: () => options.onCopy?.() },
@@ -69,11 +72,15 @@ export default function useObjectActions(
         <RenameDialog
           object={object}
           onClose={closeRename}
+          onMissing={options.onMissing}
           onRenamed={() => options.onChanged?.()}
         />
       )}
       {dialog === "properties" && (
-        <PropertiesDialog object={object} onClose={closeProperties} />
+        <PropertiesDialog object={object} onClose={closeProperties} onMissing={options.onMissing} />
+      )}
+      {dialog === "share" && (
+        <ShareDialog object={object} onClose={() => setDialog(null)} onMissing={options.onMissing} />
       )}
     </span>
   );

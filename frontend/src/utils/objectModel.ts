@@ -18,13 +18,10 @@ export function toObjectRef(item: FileItem | FolderItem): ObjectRef {
   }
   const base = item.fileName;
   const extension = item.fileExtension || null;
-  const hasExtension =
-    extension !== null &&
-    base.toLowerCase().endsWith(`.${extension.toLowerCase()}`);
   return {
     type: "FILE",
     id: item.id,
-    name: extension && !hasExtension ? `${base}.${extension}` : base,
+    name: extension ? `${base}.${extension}` : base,
     extension
   };
 }

@@ -1,3 +1,5 @@
+import type { ObjectRef } from "./objectModel";
+
 export const MAX_NAME_LENGTH = 255;
 
 export type NameErrorCode =
@@ -11,12 +13,16 @@ export const NAME_ERROR_MESSAGES: Record<NameErrorCode, string> = {
   NAME_INVALID_CHARACTER: "Недопустимый символ в названии"
 };
 
-const EDGE_WHITESPACE =
-  /^[\t-\r\u001C-\u001F \u1680\u2000-\u2006\u2008-\u200A\u2028\u2029\u205F\u3000]+|[\t-\r\u001C-\u001F \u1680\u2000-\u2006\u2008-\u200A\u2028\u2029\u205F\u3000]+$/g;
+const EDGE_WHITESPACE = /[\t-\r\u001C-\u001F \u1680\u2000-\u2006\u2008-\u200A\u2028\u2029\u205F\u3000]/;
 const ALLOWED_CHARACTER = /^[\p{L}\p{Nd} _-]$/u;
 
 export function stripName(name: string | null | undefined): string {
-  return name == null ? "" : name.replace(EDGE_WHITESPACE, "");
+  if (name == null) return "";
+  let start = 0;
+  let end = name.length;
+  while (start < end && EDGE_WHITESPACE.test(name[start])) start++;
+  while (end > start && EDGE_WHITESPACE.test(name[end - 1])) end--;
+  return name.slice(start, end);
 }
 
 export function validateName(
@@ -58,4 +64,13 @@ export function withInheritedExtension(
   const extension = stripName(oldExtension);
   if (name === "" || name.includes(".") || extension === "") return name;
   return `${name}.${extension}`;
+}
+
+export function validateRename(value: string, object: ObjectRef) {
+  const name = stripName(value);
+  const isFile = object.type === "FILE";
+  const finalName = isFile ? withInheritedExtension(name, object.extension) : name;
+  const unchanged = finalName === object.name;
+  const validationCode = unchanged ? null : validateName(finalName, { isFile });
+  return { name, finalName, unchanged, validationCode };
 }
