@@ -50,6 +50,13 @@ public interface FolderRepository extends JpaRepository<FolderEntity, UUID> {
 
     List<FolderEntity> findByIdIn(Collection<UUID> ids);
 
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            UPDATE FolderEntity f SET f.parent = null
+            WHERE f.deleted = true AND f.parent.id IN :deleting AND f.id NOT IN :deleting
+            """)
+    int detachDeletedChildren(@Param("deleting") Collection<UUID> deleting);
+
     @Query(value = """
             WITH RECURSIVE folder_tree(id) AS (
                 SELECT id
@@ -90,7 +97,7 @@ public interface FolderRepository extends JpaRepository<FolderEntity, UUID> {
             @Param("rootId") UUID rootId
     );
 
-    @Modifying
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Transactional
     @Query("""
             UPDATE FolderEntity f
@@ -118,7 +125,8 @@ public interface FolderRepository extends JpaRepository<FolderEntity, UUID> {
     );
 
 
-    @Modifying(flushAutomatically = true)
+    // Bulk updates bypass managed descendants. The next operation must reload their paths.
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             UPDATE FolderEntity f
             SET f.fullPath = CONCAT(:newPrefix, SUBSTRING(f.fullPath, :cut))

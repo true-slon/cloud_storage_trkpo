@@ -3,6 +3,8 @@ package ru.trkpo.cloudstorage.application.search;
 import org.junit.jupiter.api.Test;
 import ru.trkpo.cloudstorage.application.filesystem.FileCategory;
 import ru.trkpo.cloudstorage.application.filesystem.FolderException;
+import ru.trkpo.cloudstorage.application.storage.FileStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderStorage;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FileFolderLinkEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FolderEntity;
@@ -23,7 +25,7 @@ class SearchServiceTest {
     private final FolderRepository folders = mock(FolderRepository.class);
     private final FileRepository files = mock(FileRepository.class);
     private final FileFolderLinkRepository links = mock(FileFolderLinkRepository.class);
-    private final SearchService search = new SearchService(folders, files, links);
+    private final SearchService search = new SearchService(new FolderStorage(folders, files), new FileStorage(files, links));
     private final UUID userId = UUID.randomUUID();
 
     @Test

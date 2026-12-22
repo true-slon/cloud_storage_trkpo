@@ -1,6 +1,7 @@
 package ru.trkpo.cloudstorage.application.filesystem;
 
 import org.junit.jupiter.api.Test;
+import ru.trkpo.cloudstorage.application.port.StoragePortException;
 import ru.trkpo.cloudstorage.application.quota.StorageQuotaExceededException;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 
@@ -9,6 +10,7 @@ import java.util.UUID;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -142,6 +144,7 @@ class ObjectCopyFailureTest extends ObjectCopyTestSupport {
         );
 
         assertEquals(ObjectCopyError.STORAGE_UNAVAILABLE, exception.getError());
+        assertInstanceOf(StoragePortException.class, exception.getCause());
         assertEquals(1, transactionManager.rolledBack);
         assertEquals(0, transactionManager.committed);
         assertEquals(java.util.List.of(

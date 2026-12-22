@@ -3,16 +3,18 @@ package ru.trkpo.cloudstorage.application.filesystem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
-import ru.trkpo.cloudstorage.application.cache.CacheInvalidator;
 import ru.trkpo.cloudstorage.application.port.ClockPort;
+import ru.trkpo.cloudstorage.application.storage.FileStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderListingStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderStorage;
 import ru.trkpo.cloudstorage.application.trash.MoveToTrashCommand;
 import ru.trkpo.cloudstorage.application.trash.MoveToTrashResult;
 import ru.trkpo.cloudstorage.application.trash.TrashError;
 import ru.trkpo.cloudstorage.application.trash.TrashException;
 import ru.trkpo.cloudstorage.application.trash.TrashService;
+import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FileFolderLinkEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FileFolderLinkId;
-import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FolderEntity;
 import ru.trkpo.cloudstorage.persistence.entity.UserEntity;
 import ru.trkpo.cloudstorage.persistence.repository.FileFolderLinkRepository;
@@ -41,14 +43,13 @@ class ObjectMoveItemServiceTest {
     private final FileRepository fileRepository = mock(FileRepository.class);
     private final FileFolderLinkRepository linkRepository = mock(FileFolderLinkRepository.class);
     private final FolderRepository folderRepository = mock(FolderRepository.class);
-    private final CacheInvalidator cacheInvalidator = mock(CacheInvalidator.class);
+    private final FolderListingStorage listings = mock(FolderListingStorage.class);
     private final ClockPort clock = mock(ClockPort.class);
     private final TrashService trashService = mock(TrashService.class);
     private final ObjectMoveItemService service = new ObjectMoveItemService(
-            fileRepository,
-            linkRepository,
-            folderRepository,
-            cacheInvalidator,
+            new FileStorage(fileRepository, linkRepository),
+            new FolderStorage(folderRepository, fileRepository),
+            listings,
             clock,
             trashService
     );
@@ -103,9 +104,9 @@ class ObjectMoveItemServiceTest {
         verify(linkRepository).deleteAll(List.of(firstLink, secondLink));
         verify(linkRepository).saveAndFlush(any(FileFolderLinkEntity.class));
         verify(fileRepository).saveAndFlush(file);
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, firstSource.getId()));
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, secondSource.getId()));
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, destinationId));
+        verify(listings).invalidate(userId, firstSource.getId());
+        verify(listings).invalidate(userId, secondSource.getId());
+        verify(listings).invalidate(userId, destinationId);
         assertEquals("report.pdf", file.getName());
         assertEquals("application/pdf", file.getMimeType());
         assertEquals(1234, file.getSizeBytes());
@@ -158,7 +159,7 @@ class ObjectMoveItemServiceTest {
 
         assertEquals(ObjectMoveStatus.UNCHANGED, status);
         verify(file, never()).markModified(any());
-        verifyNoInteractions(cacheInvalidator);
+        verifyNoInteractions(listings);
         verify(linkRepository, never()).deleteAll(any());
         verify(linkRepository, never()).saveAndFlush(any(FileFolderLinkEntity.class));
     }
@@ -193,7 +194,7 @@ class ObjectMoveItemServiceTest {
         verify(linkRepository, never()).deleteAll(any());
         verify(linkRepository, never()).saveAndFlush(any(FileFolderLinkEntity.class));
         verify(fileRepository, never()).saveAndFlush(any());
-        verifyNoInteractions(cacheInvalidator);
+        verifyNoInteractions(listings);
     }
 
     @Test
@@ -217,7 +218,7 @@ class ObjectMoveItemServiceTest {
         verify(linkRepository, never()).deleteAll(any());
         verify(linkRepository, never()).saveAndFlush(any(FileFolderLinkEntity.class));
         verify(fileRepository, never()).saveAndFlush(any());
-        verifyNoInteractions(cacheInvalidator);
+        verifyNoInteractions(listings);
     }
 
     @Test
@@ -353,7 +354,7 @@ class ObjectMoveItemServiceTest {
         assertEquals(ObjectMoveStatus.CONFLICT, status);
         verifyNoInteractions(trashService);
         verify(folderRepository, never()).saveAllAndFlush(any());
-        verifyNoInteractions(cacheInvalidator);
+        verifyNoInteractions(listings);
     }
 
     @Test
@@ -441,6 +442,7 @@ class ObjectMoveItemServiceTest {
         FileEntity file = mock(FileEntity.class);
         FileFolderLinkEntity sourceLink = link(fileId, source.getId(), file, source);
         when(fileRepository.findByIdAndOwner_Id(fileId, userId)).thenReturn(Optional.of(file));
+        when(file.getName()).thenReturn("file.txt");
         when(file.isDeleted()).thenReturn(false);
         when(linkRepository.findByFile_Id(fileId)).thenReturn(List.of(sourceLink));
 
@@ -473,8 +475,8 @@ class ObjectMoveItemServiceTest {
         );
 
         assertEquals(ObjectMoveStatus.MOVED, status);
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, null));
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, destinationId));
+        verify(listings).invalidate(userId, null);
+        verify(listings).invalidate(userId, destinationId);
     }
 
     @Test
@@ -507,11 +509,11 @@ class ObjectMoveItemServiceTest {
         assertEquals(createdAt, child.getCreatedAt());
         assertEquals(Instant.parse("2026-02-03T04:05:06Z"), source.getUpdatedAt());
         verify(folderRepository).saveAllAndFlush(List.of(source, child, grandchild));
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, sourceParentId));
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, destinationId));
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, folderId));
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, child.getId()));
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, grandchild.getId()));
+        verify(listings).invalidate(userId, sourceParentId);
+        verify(listings).invalidate(userId, destinationId);
+        verify(listings).invalidate(userId, folderId);
+        verify(listings).invalidate(userId, child.getId());
+        verify(listings).invalidate(userId, grandchild.getId());
     }
 
     @Test
@@ -533,7 +535,7 @@ class ObjectMoveItemServiceTest {
         assertEquals(ObjectMoveStatus.CONFLICT, status);
         assertEquals("/reports", source.getFullPath());
         verify(folderRepository, never()).saveAllAndFlush(any());
-        verifyNoInteractions(cacheInvalidator);
+        verifyNoInteractions(listings);
     }
 
     @Test
@@ -594,7 +596,7 @@ class ObjectMoveItemServiceTest {
 
         assertEquals(ObjectMoveStatus.UNCHANGED, status);
         verify(folderRepository, never()).findByOwner_IdAndFullPathStartingWith(eq(userId), any());
-        verifyNoInteractions(cacheInvalidator);
+        verifyNoInteractions(listings);
     }
 
     @Test
@@ -741,8 +743,8 @@ class ObjectMoveItemServiceTest {
         assertEquals(ObjectMoveStatus.MOVED, status);
         verify(linkRepository).deleteAll(List.of(sourceLink));
         verify(linkRepository, never()).saveAndFlush(any(FileFolderLinkEntity.class));
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, source.getId()));
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, null));
+        verify(listings).invalidate(userId, source.getId());
+        verify(listings).invalidate(userId, null);
     }
 
     @Test
@@ -759,7 +761,7 @@ class ObjectMoveItemServiceTest {
         );
 
         assertEquals(ObjectMoveStatus.UNCHANGED, status);
-        verifyNoInteractions(cacheInvalidator);
+        verifyNoInteractions(listings);
         verify(linkRepository, never()).deleteAll(any());
         verify(linkRepository, never()).saveAndFlush(any(FileFolderLinkEntity.class));
     }
@@ -790,11 +792,11 @@ class ObjectMoveItemServiceTest {
         assertEquals("/reports/2025", child.getFullPath());
         assertEquals("/reports/2025/final", grandchild.getFullPath());
         verify(folderRepository).saveAllAndFlush(List.of(source, child, grandchild));
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, sourceParentId));
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, null));
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, folderId));
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, child.getId()));
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, grandchild.getId()));
+        verify(listings).invalidate(userId, sourceParentId);
+        verify(listings).invalidate(userId, null);
+        verify(listings).invalidate(userId, folderId);
+        verify(listings).invalidate(userId, child.getId());
+        verify(listings).invalidate(userId, grandchild.getId());
     }
 
     @Test
@@ -812,6 +814,6 @@ class ObjectMoveItemServiceTest {
         assertEquals(ObjectMoveStatus.UNCHANGED, status);
         verify(folderRepository, never()).findByOwner_IdAndFullPathStartingWith(eq(userId), any());
         verify(folderRepository, never()).saveAllAndFlush(any());
-        verifyNoInteractions(cacheInvalidator);
+        verifyNoInteractions(listings);
     }
 }

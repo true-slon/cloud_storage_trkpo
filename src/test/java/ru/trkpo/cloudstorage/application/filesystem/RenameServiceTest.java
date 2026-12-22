@@ -3,8 +3,11 @@ package ru.trkpo.cloudstorage.application.filesystem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import ru.trkpo.cloudstorage.application.audit.OperationLogService;
-import ru.trkpo.cloudstorage.application.cache.CacheInvalidator;
 import ru.trkpo.cloudstorage.application.port.ClockPort;
+import ru.trkpo.cloudstorage.application.storage.FileStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderListingStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderStorage;
+import ru.trkpo.cloudstorage.application.storage.UserStorage;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FolderEntity;
 import ru.trkpo.cloudstorage.persistence.entity.UserEntity;
@@ -35,18 +38,17 @@ class RenameServiceTest {
     private final FolderRepository folderRepository = mock(FolderRepository.class);
     private final NameService nameService = mock(NameService.class);
     private final FileTypeDetector fileTypeDetector = mock(FileTypeDetector.class);
-    private final CacheInvalidator cacheInvalidator = mock(CacheInvalidator.class);
+    private final FolderListingStorage listings = mock(FolderListingStorage.class);
     private final ClockPort clock = mock(ClockPort.class);
     private final OperationLogService operationLogService = mock(OperationLogService.class);
 
     private final RenameService renameService = new RenameService(
-            org.mockito.Mockito.mock(ru.trkpo.cloudstorage.persistence.repository.UserRepository.class),
-            fileRepository,
-            linkRepository,
-            folderRepository,
+            mock(UserStorage.class),
+            new FileStorage(fileRepository, linkRepository),
+            new FolderStorage(folderRepository, fileRepository),
             nameService,
             fileTypeDetector,
-            cacheInvalidator,
+            listings,
             clock,
             operationLogService
     );
@@ -116,7 +118,7 @@ class RenameServiceTest {
         assertEquals("report", response.fileName());
         assertEquals("docx", response.fileExtension());
         verify(fileRepository).saveAndFlush(file);
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, null));
+        verify(listings).invalidate(userId, null);
     }
 
     @Test
@@ -182,9 +184,9 @@ class RenameServiceTest {
         assertEquals("/new", response.fullPath());
         assertEquals(changedAt, response.updatedAt());
         verify(folderRepository).replacePathPrefix(userId, "/old/", "/new/", 5, 6);
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, folderId));
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, childId));
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, null));
+        verify(listings).invalidate(userId, folderId);
+        verify(listings).invalidate(userId, childId);
+        verify(listings).invalidate(userId, null);
     }
 
     @Test

@@ -8,6 +8,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import ru.trkpo.cloudstorage.application.audit.OperationContext;
 import ru.trkpo.cloudstorage.application.audit.OperationLogService;
+import ru.trkpo.cloudstorage.application.storage.TrashStorage;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 import ru.trkpo.cloudstorage.persistence.entity.TrashEntryEntity;
 import ru.trkpo.cloudstorage.persistence.entity.UserEntity;
@@ -39,7 +40,7 @@ class ExpiredTrashCleanupTaskTest {
     @BeforeEach
     void setUp() {
         task = new ExpiredTrashCleanupTask(
-                trashEntryRepository,
+                new TrashStorage(trashEntryRepository),
                 trashHardDeleteService,
                 operationLogService
         );

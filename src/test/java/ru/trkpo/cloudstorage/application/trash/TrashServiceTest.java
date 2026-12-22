@@ -6,8 +6,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import ru.trkpo.cloudstorage.application.audit.OperationLogService;
-import ru.trkpo.cloudstorage.application.cache.CacheInvalidator;
 import ru.trkpo.cloudstorage.application.port.ClockPort;
+import ru.trkpo.cloudstorage.application.storage.FileStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderListingStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderStorage;
+import ru.trkpo.cloudstorage.application.storage.TrashStorage;
+import ru.trkpo.cloudstorage.application.storage.UserStorage;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FolderEntity;
 import ru.trkpo.cloudstorage.persistence.entity.UserEntity;
@@ -27,6 +31,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -47,7 +52,7 @@ class TrashServiceTest {
     @Mock
     private ClockPort clock;
     @Mock
-    private CacheInvalidator cacheInvalidator;
+    private FolderListingStorage listings;
     @Mock
     private OperationLogService operationLogService;
 
@@ -56,13 +61,12 @@ class TrashServiceTest {
     @BeforeEach
     void setUp() {
         trashService = new TrashService(
-                fileRepository,
-                folderRepository,
-                fileFolderLinkRepository,
-                trashEntryRepository,
-                userRepository,
+                new FileStorage(fileRepository, fileFolderLinkRepository),
+                new FolderStorage(folderRepository, fileRepository),
+                new TrashStorage(trashEntryRepository),
+                new UserStorage(userRepository),
                 clock,
-                cacheInvalidator,
+                listings,
                 operationLogService
         );
     }

@@ -1,41 +1,27 @@
 package ru.trkpo.cloudstorage.application.filesystem;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.trkpo.cloudstorage.application.storage.FileStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderStorage;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FileFolderLinkEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FolderEntity;
-import ru.trkpo.cloudstorage.persistence.repository.FileFolderLinkRepository;
-import ru.trkpo.cloudstorage.persistence.repository.FileRepository;
-import ru.trkpo.cloudstorage.persistence.repository.FolderRepository;
 
-import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 @Service
+@RequiredArgsConstructor
 public class PropertiesService {
 
-    private final FileRepository fileRepository;
-    private final FolderRepository folderRepository;
-    private final FileFolderLinkRepository fileFolderLinkRepository;
-
-    public PropertiesService(
-            FileRepository fileRepository,
-            FolderRepository folderRepository,
-            FileFolderLinkRepository fileFolderLinkRepository
-    ) {
-        this.fileRepository = fileRepository;
-        this.folderRepository = folderRepository;
-        this.fileFolderLinkRepository = fileFolderLinkRepository;
-    }
+    private final FileStorage fileStorage;
+    private final FolderStorage folderStorage;
 
     @Transactional(readOnly = true)
     public PropertiesDTOs.ObjectProperties fileProperties(UUID userId, UUID fileId) {
-        FileEntity file = fileRepository.findById(fileId)
+        FileEntity file = fileStorage.find(fileId)
                 .filter(candidate -> !candidate.isDeleted())
                 .orElseThrow(() -> new FolderException(FolderError.OBJECT_NOT_FOUND));
         if (!file.getOwner().getId().equals(userId)) {
@@ -44,7 +30,7 @@ public class PropertiesService {
 
         String fullName = NameService.fullFileName(file);
         NameValidator.NameParts parts = NameValidator.splitFileName(fullName);
-        FileFolderLinkEntity link = fileFolderLinkRepository.findByFile_Id(fileId).stream()
+        FileFolderLinkEntity link = fileStorage.locations(fileId).stream()
                 .min(Comparator.comparing(candidate ->
                         candidate.getFolder().getFullPath()))
                 .orElse(null);
@@ -58,7 +44,7 @@ public class PropertiesService {
                 fullName,
                 parts.extension(),
                 file.getMimeType(),
-                FileCategory.fromMimeType(file.getMimeType()),
+                FileCategory.fromMimeType(new FileTypeDetector().detectByName(fullName)),
                 file.getSizeBytes(),
                 file.getCreatedAt(),
                 file.getUpdatedAt(),
@@ -68,7 +54,7 @@ public class PropertiesService {
 
     @Transactional(readOnly = true)
     public PropertiesDTOs.ObjectProperties folderProperties(UUID userId, UUID folderId) {
-        FolderEntity folder = folderRepository.findById(folderId)
+        FolderEntity folder = folderStorage.find(folderId)
                 .filter(candidate -> !candidate.isDeleted())
                 .orElseThrow(() -> new FolderException(FolderError.OBJECT_NOT_FOUND));
         if (!folder.getOwner().getId().equals(userId)) {
@@ -82,35 +68,11 @@ public class PropertiesService {
                 null,
                 null,
                 null,
-                folderSize(userId, folder),
+                folderStorage.size(userId, folder),
                 folder.getCreatedAt(),
                 folder.getUpdatedAt(),
                 folder.getFullPath()
         );
-    }
-
-    private long folderSize(UUID userId, FolderEntity folder) {
-        String path = folder.getFullPath();
-        String prefix = path + "/";
-        int length = prefix.codePointCount(0, prefix.length());
-
-        List<FolderSizeCalculator.Node> nodes = new ArrayList<>();
-        for (Object[] row : folderRepository.findSubtreeNodes(userId, path, prefix, length)) {
-            nodes.add(new FolderSizeCalculator.Node(
-                    (UUID) row[0],
-                    (UUID) row[1],
-                    false
-            ));
-        }
-
-        Map<UUID, Long> bytesByFolder = new HashMap<>();
-        for (Object[] row : fileRepository.sumSizeByFolderInSubtree(userId, path, prefix, length)) {
-            bytesByFolder.put(
-                    (UUID) row[0],
-                    ((Number) row[1]).longValue()
-            );
-        }
-        return FolderSizeCalculator.totalSize(folder.getId(), nodes, bytesByFolder);
     }
 
     private static String appendPath(String parentPath, String name) {

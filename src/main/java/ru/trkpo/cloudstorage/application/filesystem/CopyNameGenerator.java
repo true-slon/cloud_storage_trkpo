@@ -13,7 +13,7 @@ public class CopyNameGenerator {
     public String uniqueFileName(String originalName, Predicate<String> exists) {
         Objects.requireNonNull(originalName, "originalName must not be null");
         int extensionStart = originalName.lastIndexOf('.');
-        boolean hasExtension = extensionStart > 0;
+        boolean hasExtension = extensionStart > 0 && extensionStart < originalName.length() - 1;
         String name = hasExtension ? originalName.substring(0, extensionStart) : originalName;
         String extension = hasExtension ? originalName.substring(extensionStart) : "";
         return uniqueName(name, extension, exists);
@@ -32,13 +32,11 @@ public class CopyNameGenerator {
 
         for (long number = 1; ; number++) {
             String suffix = " (" + number + ")";
-            int availableNameCodePoints = MAX_NAME_CODE_POINTS
-                    - suffix.codePointCount(0, suffix.length())
-                    - extension.codePointCount(0, extension.length());
-            if (availableNameCodePoints < 0) {
-                throw new IllegalArgumentException("Name extension leaves no room for a copy suffix");
-            }
-            String candidate = prefixByCodePoints(name, availableNameCodePoints) + suffix + extension;
+            int capacity = MAX_NAME_CODE_POINTS - suffix.length();
+            // Always retain a non-empty stem, even for an imported 253-character extension.
+            String ending = prefixByCodePoints(extension, capacity - 1);
+            int available = capacity - ending.codePointCount(0, ending.length());
+            String candidate = prefixByCodePoints(name, available).stripTrailing() + suffix + ending;
             if (!exists.test(candidate)) {
                 return candidate;
             }
