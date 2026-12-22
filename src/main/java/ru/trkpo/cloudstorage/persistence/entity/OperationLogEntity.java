@@ -9,10 +9,15 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import java.time.Instant;
 import java.util.UUID;
 
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Entity
 @Table(name = "operation_log")
 public class OperationLogEntity {
@@ -46,9 +51,6 @@ public class OperationLogEntity {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
-    protected OperationLogEntity() {
-    }
-
     public OperationLogEntity(
             UserEntity user,
             String operationType,
@@ -67,41 +69,5 @@ public class OperationLogEntity {
         this.ipAddress = ipAddress;
         this.errorMessage = errorMessage;
         this.createdAt = createdAt;
-    }
-
-    public UUID getId() {
-        return id;
-    }
-
-    public UserEntity getUser() {
-        return user;
-    }
-
-    public String getOperationType() {
-        return operationType;
-    }
-
-    public String getEntityType() {
-        return entityType;
-    }
-
-    public UUID getEntityId() {
-        return entityId;
-    }
-
-    public String getResultStatus() {
-        return resultStatus;
-    }
-
-    public String getIpAddress() {
-        return ipAddress;
-    }
-
-    public String getErrorMessage() {
-        return errorMessage;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
     }
 }

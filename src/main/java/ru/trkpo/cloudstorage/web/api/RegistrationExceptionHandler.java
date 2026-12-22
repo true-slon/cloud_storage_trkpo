@@ -1,8 +1,7 @@
 package ru.trkpo.cloudstorage.web.api;
 
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -14,14 +13,11 @@ import ru.trkpo.cloudstorage.application.auth.RegistrationError;
 import ru.trkpo.cloudstorage.application.auth.RegistrationException;
 import ru.trkpo.cloudstorage.web.auth.RegistrationController;
 
+@RequiredArgsConstructor
 @RestControllerAdvice(assignableTypes = RegistrationController.class)
 public class RegistrationExceptionHandler {
 
     private final OperationLogService operationLogService;
-
-    public RegistrationExceptionHandler(OperationLogService operationLogService) {
-        this.operationLogService = operationLogService;
-    }
 
     @ExceptionHandler(RegistrationException.class)
     public ResponseEntity<ApiProblem> handleRegistrationException(
@@ -60,15 +56,6 @@ public class RegistrationExceptionHandler {
                 new OperationContext(null, "USER_REGISTER", "USER", null, request.getRemoteAddr()),
                 error.detail()
         );
-        var problem = new ApiProblem(
-                "about:blank",
-                "Bad Request",
-                HttpStatus.BAD_REQUEST.value(),
-                error.detail(),
-                error.code()
-        );
-        return ResponseEntity.badRequest()
-                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                .body(problem);
+        return ApiProblem.from(error).response();
     }
 }

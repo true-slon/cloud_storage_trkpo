@@ -9,10 +9,15 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import java.time.Instant;
 import java.util.UUID;
 
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Entity
 @Table(name = "shared_links")
 public class SharedLinkEntity {
@@ -51,46 +56,14 @@ public class SharedLinkEntity {
     @Column(name = "expires_at")
     private Instant expiresAt;
 
-    protected SharedLinkEntity() {
-    }
-
-    public UUID getId() {
-        return id;
-    }
-
-    public UserEntity getOwner() {
-        return owner;
-    }
-
-    public FileEntity getFile() {
-        return file;
-    }
-
-    public FolderEntity getFolder() {
-        return folder;
-    }
-
-    public String getTokenHash() {
-        return tokenHash;
-    }
-
-    public String getPermissionLevel() {
-        return permissionLevel;
-    }
-
-    public String getPasswordHash() {
-        return passwordHash;
-    }
-
-    public long getDownloadCount() {
-        return downloadCount;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getExpiresAt() {
-        return expiresAt;
+    public SharedLinkEntity(UserEntity owner, FileEntity file, FolderEntity folder, String tokenHash,
+                            Instant createdAt, Instant expiresAt) {
+        this.owner = owner;
+        this.file = file;
+        this.folder = folder;
+        this.tokenHash = tokenHash;
+        this.permissionLevel = "download";
+        this.createdAt = createdAt;
+        this.expiresAt = expiresAt;
     }
 }

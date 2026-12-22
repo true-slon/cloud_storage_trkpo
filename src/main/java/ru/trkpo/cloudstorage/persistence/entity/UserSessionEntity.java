@@ -7,10 +7,15 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import java.time.Instant;
 import java.util.UUID;
 
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Entity
 @Table(name = "user_sessions")
 public class UserSessionEntity {
@@ -43,9 +48,6 @@ public class UserSessionEntity {
     @Column(name = "revoked_at")
     private Instant revokedAt;
 
-    protected UserSessionEntity() {
-    }
-
     public UserSessionEntity(
             UUID id,
             UserEntity user,
@@ -64,42 +66,6 @@ public class UserSessionEntity {
         this.createdAt = createdAt;
         this.lastActivityAt = lastActivityAt;
         this.expiresAt = expiresAt;
-    }
-
-    public UUID getId() {
-        return id;
-    }
-
-    public UserEntity getUser() {
-        return user;
-    }
-
-    public String getTokenHash() {
-        return tokenHash;
-    }
-
-    public String getIpAddress() {
-        return ipAddress;
-    }
-
-    public String getUserAgent() {
-        return userAgent;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getLastActivityAt() {
-        return lastActivityAt;
-    }
-
-    public Instant getExpiresAt() {
-        return expiresAt;
-    }
-
-    public Instant getRevokedAt() {
-        return revokedAt;
     }
 
     public void renew(Instant lastActivityAt, Instant expiresAt) {

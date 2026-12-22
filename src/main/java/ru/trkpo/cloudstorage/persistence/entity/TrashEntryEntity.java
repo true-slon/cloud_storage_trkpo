@@ -9,10 +9,15 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import java.time.Instant;
 import java.util.UUID;
 
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Entity
 @Table(name = "trash_bin")
 public class TrashEntryEntity {
@@ -33,7 +38,7 @@ public class TrashEntryEntity {
     @JoinColumn(name = "folder_id")
     private FolderEntity folder;
 
-    @Column(name = "original_path", nullable = false, length = 4096)
+    @Column(name = "original_path", nullable = false, columnDefinition = "text")
     private String originalPath;
 
     @Column(name = "deleted_at", nullable = false)
@@ -41,9 +46,6 @@ public class TrashEntryEntity {
 
     @Column(name = "auto_delete_at", nullable = false)
     private Instant autoDeleteAt;
-
-    protected TrashEntryEntity() {
-    }
 
     public TrashEntryEntity(
             UserEntity owner,
@@ -62,33 +64,5 @@ public class TrashEntryEntity {
         this.originalPath = originalPath;
         this.deletedAt = deletedAt;
         this.autoDeleteAt = autoDeleteAt;
-    }
-
-    public UUID getId() {
-        return id;
-    }
-
-    public UserEntity getOwner() {
-        return owner;
-    }
-
-    public FileEntity getFile() {
-        return file;
-    }
-
-    public FolderEntity getFolder() {
-        return folder;
-    }
-
-    public String getOriginalPath() {
-        return originalPath;
-    }
-
-    public Instant getDeletedAt() {
-        return deletedAt;
-    }
-
-    public Instant getAutoDeleteAt() {
-        return autoDeleteAt;
     }
 }

@@ -1,5 +1,6 @@
 package ru.trkpo.cloudstorage.application.scheduler;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import ru.trkpo.cloudstorage.application.port.ClockPort;
@@ -7,15 +8,11 @@ import ru.trkpo.cloudstorage.application.port.ClockPort;
 import java.util.List;
 
 @Component
+@RequiredArgsConstructor
 public class ScheduledTaskScheduler {
 
     private final List<ScheduledTask> tasks;
     private final ClockPort clock;
-
-    public ScheduledTaskScheduler(List<ScheduledTask> tasks, ClockPort clock) {
-        this.tasks = tasks;
-        this.clock = clock;
-    }
 
     @Scheduled(fixedDelayString = "${cloud-storage.scheduler.fixed-delay:PT1M}")
     public void runTasks() {

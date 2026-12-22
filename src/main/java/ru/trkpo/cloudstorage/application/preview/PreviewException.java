@@ -1,5 +1,8 @@
 package ru.trkpo.cloudstorage.application.preview;
 
+import lombok.Getter;
+
+@Getter
 public class PreviewException extends RuntimeException {
 
     private final PreviewError error;
@@ -21,13 +24,5 @@ public class PreviewException extends RuntimeException {
         super(error.detail());
         this.error = error;
         this.resourceSize = resourceSize;
-    }
-
-    public PreviewError getError() {
-        return error;
-    }
-
-    public long getResourceSize() {
-        return resourceSize;
     }
 }

@@ -1,5 +1,12 @@
 package ru.trkpo.cloudstorage.application.port;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.Accessors;
+
+@Getter
+@RequiredArgsConstructor
+@Accessors(fluent = true)
 public enum MediaFormat {
     WEBP("webp"),
     WEBM("webm"),
@@ -7,12 +14,4 @@ public enum MediaFormat {
     MP4("mp4");
 
     private final String extension;
-
-    MediaFormat(String extension) {
-        this.extension = extension;
-    }
-
-    public String extension() {
-        return extension;
-    }
 }
