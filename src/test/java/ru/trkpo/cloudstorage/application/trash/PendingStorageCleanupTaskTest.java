@@ -2,8 +2,10 @@ package ru.trkpo.cloudstorage.application.trash;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
+import ru.trkpo.cloudstorage.application.download.ArchiveReads;
 import ru.trkpo.cloudstorage.application.port.StoragePort;
 import ru.trkpo.cloudstorage.application.port.StoragePortException;
+import ru.trkpo.cloudstorage.application.storage.CleanupStorage;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -28,7 +30,7 @@ class PendingStorageCleanupTaskTest {
                 .thenReturn(List.of("original", "preview"));
         doThrow(new StoragePortException("Temporary failure")).when(storage).delete("original");
 
-        new PendingStorageCleanupTask(jdbc, storage).run(now);
+        new PendingStorageCleanupTask(new CleanupStorage(jdbc), storage, new ArchiveReads()).run(now);
 
         verify(jdbc).update(anyString(), eq(Timestamp.from(now.plusSeconds(300))), eq("original"));
         verify(jdbc, never()).update("DELETE FROM pending_storage_cleanup WHERE object_key = ?", "original");

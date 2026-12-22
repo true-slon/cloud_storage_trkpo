@@ -40,7 +40,8 @@ public class AccessTokenFilter extends OncePerRequestFilter {
         return path.startsWith("/actuator/")
                 || path.equals("/app/v1/auth/register") && "POST".equals(request.getMethod())
                 || path.equals("/app/v1/auth/login") && "POST".equals(request.getMethod())
-                || path.equals("/app/v1/auth/refresh") && "POST".equals(request.getMethod());
+                || path.equals("/app/v1/auth/refresh") && "POST".equals(request.getMethod())
+                || "GET".equals(request.getMethod()) && path.matches("/app/v[14]/public/share/[^/]+");
     }
 
     @Override
