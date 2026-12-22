@@ -67,7 +67,7 @@ docker compose down
 ```bash
 mvn test
 ```
-Регистрация доступна через `POST /app/v1/auth/register`. Поле `displayName` необязательно; если его нет, используется часть email до `@`. Пароли хранятся в виде BCrypt-хеша.
+Регистрация доступна через `POST /app/v1/auth/register`. Поле `displayName` необязательно; если его нет, используется часть email до `@`. Пароли хранятся в виде Argon2-хеша. Для входа после перехода с BCrypt потребуется новая учётная запись.
 
 Вход, обновление сессии, выход и профиль доступны через `/app/v1/auth/login`,
 `/app/v1/auth/refresh`, `/app/v1/auth/logout` и `/app/v1/auth/me`. Задайте
