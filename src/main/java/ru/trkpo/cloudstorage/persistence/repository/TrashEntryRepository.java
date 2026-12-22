@@ -17,12 +17,12 @@ import java.util.UUID;
 public interface TrashEntryRepository extends JpaRepository<TrashEntryEntity, UUID> {
 
     @Query("""
-            SELECT t.folder.fullPath
+            SELECT t.folder.id
             FROM TrashEntryEntity t
             WHERE t.owner.id = :ownerId
               AND t.folder IS NOT NULL
             """)
-    List<String> findTrashedFolderPathsByOwnerId(@Param("ownerId") UUID ownerId);
+    List<UUID> findTrashedFolderIdsByOwnerId(@Param("ownerId") UUID ownerId);
 
     @Query("""
             SELECT t.file.id

@@ -93,7 +93,7 @@ class ObjectCopyServiceTest extends ObjectCopyTestSupport {
         assertTrue(storage.exists(savedFile.getValue().getStorageObjectKey()));
         verify(linkRepository, never()).saveAndFlush(any(FileFolderLinkEntity.class));
         verify(folderRepository, never()).findByIdAndOwner_Id(isNull(), eq(userId));
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, null));
+        verify(listings).invalidate(userId, null);
     }
 
     @Test
@@ -140,7 +140,7 @@ class ObjectCopyServiceTest extends ObjectCopyTestSupport {
         var savedLink = org.mockito.ArgumentCaptor.forClass(FileFolderLinkEntity.class);
         verify(linkRepository).saveAndFlush(savedLink.capture());
         assertEquals(copiedChild.getId(), savedLink.getValue().getFolder().getId());
-        verify(cacheInvalidator).evictAfterCommit(FolderService.cacheKey(userId, null));
+        verify(listings).invalidate(userId, null);
     }
 
     @Test
@@ -157,7 +157,7 @@ class ObjectCopyServiceTest extends ObjectCopyTestSupport {
         when(folderRepository.findByIdAndOwner_Id(source.getId(), userId)).thenReturn(Optional.of(source));
         when(folderRepository.findByOwner_IdAndFullPathStartingWith(userId, "/source/"))
                 .thenReturn(List.of(activeChild, trashedChild));
-        when(trashRepository.findTrashedFolderPathsByOwnerId(userId)).thenReturn(List.of("/source/trashed"));
+        when(trashRepository.findTrashedFolderIdsByOwnerId(userId)).thenReturn(List.of(trashedChild.getId()));
         when(trashRepository.findTrashedFileIdsByOwnerId(userId)).thenReturn(List.of(trashedFile.getId()));
         when(fileRepository.findVisibleInFolder(userId, source.getId())).thenReturn(List.of(rootFile, trashedFile));
         when(fileRepository.findVisibleInFolder(userId, activeChild.getId())).thenReturn(List.of(nestedFile));

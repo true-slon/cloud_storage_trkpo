@@ -1,18 +1,18 @@
 package ru.trkpo.cloudstorage.application.filesystem;
 
-import ru.trkpo.cloudstorage.persistence.repository.UserRepository;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.trkpo.cloudstorage.application.audit.OperationContext;
 import ru.trkpo.cloudstorage.application.audit.OperationLogService;
-import ru.trkpo.cloudstorage.application.cache.CacheInvalidator;
 import ru.trkpo.cloudstorage.application.port.ClockPort;
+import ru.trkpo.cloudstorage.application.storage.FileStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderListingStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderStorage;
+import ru.trkpo.cloudstorage.application.storage.UserStorage;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FileFolderLinkEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FolderEntity;
-import ru.trkpo.cloudstorage.persistence.repository.FileFolderLinkRepository;
-import ru.trkpo.cloudstorage.persistence.repository.FileRepository;
-import ru.trkpo.cloudstorage.persistence.repository.FolderRepository;
 
 import java.util.Comparator;
 import java.util.List;
@@ -20,42 +20,17 @@ import java.util.Objects;
 import java.util.UUID;
 
 @Service
+@RequiredArgsConstructor
 public class RenameService {
 
-    private static final int MAX_EXTENSION_LENGTH = 50;
-
-    private final FileRepository fileRepository;
-    private final FileFolderLinkRepository fileFolderLinkRepository;
-    private final FolderRepository folderRepository;
+    private final UserStorage userStorage;
+    private final FileStorage fileStorage;
+    private final FolderStorage folderStorage;
     private final NameService nameService;
     private final FileTypeDetector fileTypeDetector;
-    private final CacheInvalidator cacheInvalidator;
+    private final FolderListingStorage listings;
     private final ClockPort clock;
     private final OperationLogService operationLogService;
-
-    private final UserRepository userRepository;
-
-    public RenameService(
-            UserRepository userRepository,
-            FileRepository fileRepository,
-            FileFolderLinkRepository fileFolderLinkRepository,
-            FolderRepository folderRepository,
-            NameService nameService,
-            FileTypeDetector fileTypeDetector,
-            CacheInvalidator cacheInvalidator,
-            ClockPort clock,
-            OperationLogService operationLogService
-    ) {
-        this.userRepository = userRepository;
-        this.fileRepository = fileRepository;
-        this.fileFolderLinkRepository = fileFolderLinkRepository;
-        this.folderRepository = folderRepository;
-        this.nameService = nameService;
-        this.fileTypeDetector = fileTypeDetector;
-        this.cacheInvalidator = cacheInvalidator;
-        this.clock = clock;
-        this.operationLogService = operationLogService;
-    }
 
     @Transactional
     public RenameDTOs.RenamedFileResponse renameFile(
@@ -64,7 +39,7 @@ public class RenameService {
             String rawName,
             String ipAddress
     ) {
-        userRepository.lockOwner(userId);
+        userStorage.lockOwner(userId);
         OperationContext context = new OperationContext(
                 userId,
                 "FILE_RENAME",
@@ -73,7 +48,7 @@ public class RenameService {
                 ipAddress
         );
         try {
-            FileEntity file = fileRepository.findById(fileId)
+            FileEntity file = fileStorage.find(fileId)
                     .filter(candidate -> !candidate.isDeleted())
                     .orElseThrow(() -> new FolderException(FolderError.OBJECT_NOT_FOUND));
             if (!Objects.equals(file.getOwner().getId(), userId)) {
@@ -100,15 +75,12 @@ public class RenameService {
                         fileId
                 );
             }
-            if (plan.extension() != null && plan.extension().length() > MAX_EXTENSION_LENGTH) {
-                throw new FolderException(FolderError.NAME_TOO_LONG);
-            }
 
             file.rename(plan.targetName(), clock.now());
-            fileRepository.saveAndFlush(file);
+            fileStorage.save(file);
 
             for (UUID parentFolderId : parentFolderIds(links)) {
-                cacheInvalidator.evictAfterCommit(FolderService.cacheKey(userId, parentFolderId));
+                listings.invalidate(userId, parentFolderId);
             }
             operationLogService.recordSuccess(context);
             return toFileResponse(file, links);
@@ -125,7 +97,7 @@ public class RenameService {
             String rawName,
             String ipAddress
     ) {
-        userRepository.lockOwner(userId);
+        userStorage.lockOwner(userId);
         OperationContext context = new OperationContext(
                 userId,
                 "FOLDER_RENAME",
@@ -134,8 +106,8 @@ public class RenameService {
                 ipAddress
         );
         try {
-            FolderEntity folder = folderRepository.findById(folderId)
-                .filter(candidate -> !candidate.isDeleted())
+            FolderEntity folder = folderStorage.find(folderId)
+                    .filter(candidate -> !candidate.isDeleted())
                     .orElseThrow(() -> new FolderException(FolderError.OBJECT_NOT_FOUND));
             if (!Objects.equals(folder.getOwner().getId(), userId)) {
                 throw new FolderException(FolderError.ACCESS_DENIED);
@@ -144,7 +116,7 @@ public class RenameService {
             String targetName = NameValidator.normalize(rawName);
             if (targetName.equals(folder.getName())) {
                 operationLogService.recordSuccess(context);
-                return toFolderResponse(folder);
+                return FolderItemResponse.from(folder);
             }
 
             UUID parentId = folder.getParent() == null ? null : folder.getParent().getId();
@@ -162,31 +134,21 @@ public class RenameService {
                     ? "/" + targetName
                     : folder.getParent().getFullPath() + "/" + targetName;
             String oldPrefix = oldPath + "/";
-            int prefixLength = oldPrefix.codePointCount(0, oldPrefix.length());
-            List<FolderEntity> descendants = folderRepository.findByOwner_IdAndFullPathStartingWith(
+            List<FolderEntity> descendants = folderStorage.descendants(
                     userId,
                     oldPrefix
             );
-            folderRepository.replacePathPrefix(
-                    userId,
-                    oldPrefix,
-                    newPath + "/",
-                    prefixLength,
-                    prefixLength + 1
-            );
-
             folder.rename(targetName, newPath, clock.now());
-            folderRepository.saveAndFlush(folder);
+            folderStorage.save(folder);
+            folderStorage.replacePathPrefix(userId, oldPrefix, newPath + "/");
 
-            cacheInvalidator.evictAfterCommit(FolderService.cacheKey(userId, folderId));
+            listings.invalidate(userId, folderId);
             for (FolderEntity descendant : descendants) {
-                cacheInvalidator.evictAfterCommit(
-                        FolderService.cacheKey(userId, descendant.getId())
-                );
+                listings.invalidate(userId, descendant.getId());
             }
-            cacheInvalidator.evictAfterCommit(FolderService.cacheKey(userId, parentId));
+            listings.invalidate(userId, parentId);
             operationLogService.recordSuccess(context);
-            return toFolderResponse(folder);
+            return FolderItemResponse.from(folder);
         } catch (FolderException exception) {
             operationLogService.recordFailure(context, exception.getError().detail());
             throw exception;
@@ -194,7 +156,7 @@ public class RenameService {
     }
 
     private List<FileFolderLinkEntity> orderedLinks(UUID fileId) {
-        return fileFolderLinkRepository.findByFile_Id(fileId).stream()
+        return fileStorage.locations(fileId).stream()
                 .sorted(Comparator.comparing(link -> link.getFolder().getFullPath()))
                 .toList();
     }
@@ -226,17 +188,6 @@ public class RenameService {
                 FileCategory.fromMimeType(file.getMimeType()),
                 file.getCreatedAt(),
                 file.getUpdatedAt()
-        );
-    }
-
-    private static FolderItemResponse toFolderResponse(FolderEntity folder) {
-        return new FolderItemResponse(
-                folder.getId(),
-                folder.getName(),
-                folder.getFullPath(),
-                folder.getParent() == null ? null : folder.getParent().getId(),
-                folder.getCreatedAt(),
-                folder.getUpdatedAt()
         );
     }
 }

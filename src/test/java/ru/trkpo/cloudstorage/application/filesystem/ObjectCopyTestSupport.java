@@ -1,20 +1,25 @@
 package ru.trkpo.cloudstorage.application.filesystem;
 
-import org.springframework.context.ApplicationEventPublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
 import ru.trkpo.cloudstorage.application.audit.OperationLogService;
-import ru.trkpo.cloudstorage.application.cache.CacheInvalidator;
 import ru.trkpo.cloudstorage.application.port.ClockPort;
 import ru.trkpo.cloudstorage.application.port.IdGeneratorPort;
 import ru.trkpo.cloudstorage.application.port.StoragePort;
 import ru.trkpo.cloudstorage.application.port.StoragePortException;
 import ru.trkpo.cloudstorage.application.quota.QuotaService;
+import ru.trkpo.cloudstorage.application.storage.FileStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderListingStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderStorage;
+import ru.trkpo.cloudstorage.application.storage.TrashStorage;
+import ru.trkpo.cloudstorage.application.storage.UserStorage;
+import ru.trkpo.cloudstorage.application.trash.StorageCleanupQueue;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FolderEntity;
 import ru.trkpo.cloudstorage.persistence.entity.UserEntity;
@@ -48,26 +53,26 @@ abstract class ObjectCopyTestSupport {
     protected final TrashEntryRepository trashRepository = mock(TrashEntryRepository.class);
     protected final UserRepository userRepository = mock(UserRepository.class);
     protected final QuotaService quotaService = mock(QuotaService.class);
-    protected final CacheInvalidator cacheInvalidator = mock(CacheInvalidator.class);
+    protected final FolderListingStorage listings = mock(FolderListingStorage.class);
     protected final IdGeneratorPort idGenerator = mock(IdGeneratorPort.class);
     protected final ClockPort clock = mock(ClockPort.class);
     protected final OperationLogService operationLogService = mock(OperationLogService.class);
     protected final TrackingStorage storage = new TrackingStorage();
     protected final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
     protected final ObjectCopyService service = new ObjectCopyService(
-            fileRepository,
-            linkRepository,
-            folderRepository,
-            trashRepository,
-            userRepository,
+            new FileStorage(fileRepository, linkRepository),
+            new FolderStorage(folderRepository, fileRepository),
+            new TrashStorage(trashRepository),
+            new UserStorage(userRepository),
             storage,
             quotaService,
-            cacheInvalidator,
+            listings,
             idGenerator,
             clock,
             operationLogService,
             eventPublisher,
-            new CopyNameGenerator()
+            new CopyNameGenerator(),
+            new StorageRollbackCleanup(storage, mock(StorageCleanupQueue.class))
     );
 
     protected final UUID userId = UUID.randomUUID();
@@ -80,7 +85,7 @@ abstract class ObjectCopyTestSupport {
     @BeforeEach
     protected void setUp() {
         when(folderRepository.findByIdAndOwner_Id(destinationId, userId)).thenReturn(Optional.of(destination));
-        when(trashRepository.findTrashedFolderPathsByOwnerId(userId)).thenReturn(List.of());
+        when(trashRepository.findTrashedFolderIdsByOwnerId(userId)).thenReturn(List.of());
         when(trashRepository.findTrashedFileIdsByOwnerId(userId)).thenReturn(List.of());
         when(userRepository.getReferenceById(userId)).thenReturn(owner);
         when(idGenerator.nextId()).thenAnswer(ignored ->

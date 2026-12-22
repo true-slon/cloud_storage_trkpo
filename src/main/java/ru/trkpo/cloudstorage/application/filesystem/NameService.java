@@ -1,11 +1,12 @@
 package ru.trkpo.cloudstorage.application.filesystem;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.trkpo.cloudstorage.application.storage.FileStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderStorage;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FolderEntity;
-import ru.trkpo.cloudstorage.persistence.repository.FileRepository;
-import ru.trkpo.cloudstorage.persistence.repository.FolderRepository;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -14,18 +15,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Service
+@RequiredArgsConstructor
 public class NameService {
 
-    private final FileRepository fileRepository;
-    private final FolderRepository folderRepository;
-
-    public NameService(
-            FileRepository fileRepository,
-            FolderRepository folderRepository
-    ) {
-        this.fileRepository = fileRepository;
-        this.folderRepository = folderRepository;
-    }
+    private final FileStorage fileStorage;
+    private final FolderStorage folderStorage;
 
     private record Sibling(ObjectType type, UUID id, String fullName) {
     }
@@ -150,12 +144,8 @@ public class NameService {
     }
 
     private List<Sibling> loadSiblings(UUID userId, UUID parentFolderId) {
-        List<FileEntity> files = parentFolderId == null
-                ? fileRepository.findActiveInRoot(userId)
-                : fileRepository.findActiveInFolder(userId, parentFolderId);
-        List<FolderEntity> folders = parentFolderId == null
-                ? folderRepository.findActiveInRoot(userId)
-                : folderRepository.findActiveInFolder(userId, parentFolderId);
+        var files = fileStorage.activeIn(userId, parentFolderId);
+        var folders = folderStorage.activeIn(userId, parentFolderId);
 
         List<Sibling> siblings = new ArrayList<>(files.size() + folders.size());
         for (FolderEntity folder : folders) {
@@ -171,7 +161,7 @@ public class NameService {
         if (folderId == null) {
             return;
         }
-        FolderEntity folder = folderRepository.findById(folderId)
+        FolderEntity folder = folderStorage.find(folderId)
                 .filter(candidate -> !candidate.isDeleted())
                 .orElseThrow(() -> new FolderException(FolderError.TARGET_FOLDER_NOT_FOUND));
         if (!folder.getOwner().getId().equals(userId)) {
@@ -180,7 +170,7 @@ public class NameService {
     }
 
     private FileEntity requireOwnedFile(UUID userId, UUID fileId) {
-        FileEntity file = fileRepository.findById(fileId)
+        FileEntity file = fileStorage.find(fileId)
                 .filter(candidate -> !candidate.isDeleted())
                 .orElseThrow(() -> new FolderException(FolderError.OBJECT_NOT_FOUND));
         if (!file.getOwner().getId().equals(userId)) {

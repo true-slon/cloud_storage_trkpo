@@ -1,20 +1,19 @@
 package ru.trkpo.cloudstorage.application.trash;
 
-import ru.trkpo.cloudstorage.persistence.repository.UserRepository;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.trkpo.cloudstorage.application.audit.OperationContext;
 import ru.trkpo.cloudstorage.application.audit.OperationLogService;
-import ru.trkpo.cloudstorage.application.cache.CacheInvalidator;
-import ru.trkpo.cloudstorage.application.filesystem.FolderService;
 import ru.trkpo.cloudstorage.application.quota.QuotaService;
+import ru.trkpo.cloudstorage.application.storage.FileStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderListingStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderStorage;
+import ru.trkpo.cloudstorage.application.storage.TrashStorage;
+import ru.trkpo.cloudstorage.application.storage.UserStorage;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FolderEntity;
 import ru.trkpo.cloudstorage.persistence.entity.TrashEntryEntity;
-import ru.trkpo.cloudstorage.persistence.repository.FileFolderLinkRepository;
-import ru.trkpo.cloudstorage.persistence.repository.FileRepository;
-import ru.trkpo.cloudstorage.persistence.repository.FolderRepository;
-import ru.trkpo.cloudstorage.persistence.repository.TrashEntryRepository;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -26,68 +25,45 @@ import java.util.Set;
 import java.util.UUID;
 
 @Service
+@RequiredArgsConstructor
 public class TrashHardDeleteService {
 
-    private final TrashEntryRepository trashEntryRepository;
-    private final FileRepository fileRepository;
-    private final FolderRepository folderRepository;
-    private final FileFolderLinkRepository fileFolderLinkRepository;
+    private final UserStorage userStorage;
+    private final TrashStorage trashStorage;
+    private final FileStorage fileStorage;
+    private final FolderStorage folderStorage;
     private final StorageCleanupQueue storageCleanupQueue;
     private final QuotaService quotaService;
-    private final CacheInvalidator cacheInvalidator;
+    private final FolderListingStorage listings;
     private final OperationLogService operationLogService;
-
-    private final UserRepository userRepository;
-
-    public TrashHardDeleteService(
-            UserRepository userRepository,
-            TrashEntryRepository trashEntryRepository,
-            FileRepository fileRepository,
-            FolderRepository folderRepository,
-            FileFolderLinkRepository fileFolderLinkRepository,
-            StorageCleanupQueue storageCleanupQueue,
-            QuotaService quotaService,
-            CacheInvalidator cacheInvalidator,
-            OperationLogService operationLogService
-    ) {
-        this.userRepository = userRepository;
-        this.trashEntryRepository = trashEntryRepository;
-        this.fileRepository = fileRepository;
-        this.folderRepository = folderRepository;
-        this.fileFolderLinkRepository = fileFolderLinkRepository;
-        this.storageCleanupQueue = storageCleanupQueue;
-        this.quotaService = quotaService;
-        this.cacheInvalidator = cacheInvalidator;
-        this.operationLogService = operationLogService;
-    }
 
     @Transactional
     public PermanentDeleteResult deleteOne(UUID userId, UUID trashEntryId, String ipAddress) {
-        userRepository.lockOwner(userId);
-        TrashEntryEntity entry = trashEntryRepository.lockByIdAndOwnerId(trashEntryId, userId)
+        userStorage.lockOwner(userId);
+        TrashEntryEntity entry = trashStorage.lock(trashEntryId, userId)
                 .orElseThrow(() -> new TrashException(TrashError.TRASH_ENTRY_NOT_FOUND));
         return deleteEntries(userId, List.of(entry), ipAddress);
     }
 
     @Transactional
     public PermanentDeleteResult emptyTrash(UUID userId, String ipAddress) {
-        userRepository.lockOwner(userId);
+        userStorage.lockOwner(userId);
         return deleteEntries(
                 userId,
-                trashEntryRepository.lockAllByOwnerId(userId),
+                trashStorage.lockAll(userId),
                 ipAddress
         );
     }
 
     @Transactional
     public PermanentDeleteResult deleteExpiredEntries(UUID userId, Collection<UUID> trashEntryIds) {
-        userRepository.lockOwner(userId);
+        userStorage.lockOwner(userId);
         if (trashEntryIds.isEmpty()) {
             return new PermanentDeleteResult(0, 0, 0);
         }
         return deleteEntries(
                 userId,
-                trashEntryRepository.lockByIdInAndOwnerId(trashEntryIds, userId),
+                trashStorage.lockEntries(trashEntryIds, userId),
                 null
         );
     }
@@ -126,20 +102,38 @@ public class TrashHardDeleteService {
             }
         }
 
+        Set<UUID> selectedFileIds = Set.copyOf(filesById.keySet());
         Set<UUID> folderIds = new LinkedHashSet<>();
         for (UUID rootFolderId : selectedFolderIds) {
-            folderIds.addAll(folderRepository.findSubtreeIds(userId, rootFolderId));
+            folderIds.addAll(folderStorage.subtreeIds(userId, rootFolderId));
         }
-        List<UUID> subtreeIds = List.copyOf(folderIds);
-        List<FolderEntity> folders = subtreeIds.isEmpty()
-                ? List.of()
-                : folderRepository.findByIdIn(subtreeIds);
-        List<FileEntity> subtreeFiles = subtreeIds.isEmpty()
-                ? List.of()
-                : fileFolderLinkRepository.findFilesInFolders(userId, subtreeIds);
-        subtreeFiles.forEach(file -> filesById.put(file.getId(), file));
+        // Every separate trash entry owns its subtree, even if its old parent is purged.
+        List<FolderEntity> folders = new ArrayList<>();
+        if (!folderIds.isEmpty()) {
+            Set<UUID> separate = new LinkedHashSet<>();
+            trashStorage.forFolders(folderIds)
+                    .forEach(entry -> separate.add(entry.getFolder().getId()));
+            for (FolderEntity folder : folderStorage.subtreeFolders(folderIds)) {
+                if (belongsToSelection(folder, separate, selectedFolderIds)) {
+                    folders.add(folder);
+                }
+            }
+            Set<UUID> deleting = new LinkedHashSet<>();
+            folders.forEach(folder -> deleting.add(folder.getId()));
+            // The FK would otherwise cascade through independently deleted folders.
+            folderStorage.detachDeletedChildren(deleting);
+            // Deleting a folder cascades to its file links only. Leave independent files
+            // and their original trash paths intact so they can be restored to the root.
+            for (FileEntity file : fileStorage.allInFolders(userId, List.copyOf(deleting))) {
+                filesById.putIfAbsent(file.getId(), file);
+            }
+            trashStorage.forFiles(filesById.keySet()).stream()
+                    .filter(entry -> !selectedFileIds.contains(entry.getFile().getId()))
+                    .forEach(entry -> filesById.remove(entry.getFile().getId()));
+        }
 
-        List<FolderEntity> folderRoots = rootFoldersToDelete(selectedFolderIds, folders);
+        List<FolderEntity> folderRoots = folders.stream()
+                .filter(folder -> selectedFolderIds.contains(folder.getId())).toList();
         long releasedBytes = filesById.values().stream()
                 .mapToLong(FileEntity::getSizeBytes)
                 .reduce(0L, Math::addExact);
@@ -149,25 +143,26 @@ public class TrashHardDeleteService {
 
         // Bulk deletes use the database cascades for links, child folders and trash entries.
         // Managed links and folders can otherwise keep references to entities marked for removal.
-        fileRepository.deleteAllByIdInBatch(filesById.keySet());
-        folderRepository.deleteAllByIdInBatch(folderRoots.stream().map(FolderEntity::getId).toList());
+        fileStorage.deletePermanently(filesById.keySet());
+        folderStorage.deletePermanently(folderRoots.stream().map(FolderEntity::getId).toList());
         quotaService.releaseUsedBytes(userId, releasedBytes);
         operationContexts.forEach(operationLogService::recordSuccess);
         return new PermanentDeleteResult(
                 filesById.size(),
-                folderIds.size(),
+                folders.size(),
                 releasedBytes
         );
     }
 
-    private static List<FolderEntity> rootFoldersToDelete(
-            Set<UUID> selectedFolderIds,
-            List<FolderEntity> folders
+    private static boolean belongsToSelection(
+            FolderEntity folder, Set<UUID> separate, Set<UUID> selected
     ) {
-        return folders.stream()
-                .filter(folder -> selectedFolderIds.contains(folder.getId()))
-                .filter(folder -> !hasSelectedAncestor(folder, selectedFolderIds))
-                .toList();
+        for (FolderEntity current = folder; current != null; current = current.getParent()) {
+            if (separate.contains(current.getId())) {
+                return selected.contains(current.getId());
+            }
+        }
+        throw new IllegalStateException("Missing trash root");
     }
 
     private void evictListings(
@@ -186,7 +181,7 @@ public class TrashHardDeleteService {
         });
         includesRootListing = folderRoots.stream().anyMatch(folder -> folder.getParent() == null);
         for (FileEntity file : files) {
-            var links = fileFolderLinkRepository.findByFile_Id(file.getId());
+            var links = fileStorage.locations(file.getId());
             if (links.isEmpty()) {
                 includesRootListing = true;
             } else {
@@ -194,19 +189,9 @@ public class TrashHardDeleteService {
             }
         }
         if (includesRootListing) {
-            cacheInvalidator.evictAfterCommit(FolderService.cacheKey(userId, null));
+            listings.invalidate(userId, null);
         }
-        folderListingIds.forEach(folderId -> cacheInvalidator.evictAfterCommit(
-                FolderService.cacheKey(userId, folderId)
-        ));
+        folderListingIds.forEach(folderId -> listings.invalidate(userId, folderId));
     }
 
-    private static boolean hasSelectedAncestor(FolderEntity folder, Set<UUID> selectedFolderIds) {
-        for (FolderEntity parent = folder.getParent(); parent != null; parent = parent.getParent()) {
-            if (selectedFolderIds.contains(parent.getId())) {
-                return true;
-            }
-        }
-        return false;
-    }
 }

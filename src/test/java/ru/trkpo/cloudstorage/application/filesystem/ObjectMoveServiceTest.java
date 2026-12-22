@@ -9,6 +9,7 @@ import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
 import ru.trkpo.cloudstorage.application.audit.OperationLogService;
+import ru.trkpo.cloudstorage.application.storage.UserStorage;
 
 import java.util.List;
 import java.util.UUID;
@@ -27,7 +28,7 @@ class ObjectMoveServiceTest {
     private final ObjectMoveItemService itemService = mock(ObjectMoveItemService.class);
     private final OperationLogService operationLogService = mock(OperationLogService.class);
     private final ObjectMoveService service = new ObjectMoveService(
-            org.mockito.Mockito.mock(ru.trkpo.cloudstorage.persistence.repository.UserRepository.class),
+            mock(UserStorage.class),
             itemService,
             operationLogService
     );
