@@ -1,7 +1,7 @@
 package ru.trkpo.cloudstorage.web.auth;
 
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.http.MediaType;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MissingRequestHeaderException;
@@ -13,14 +13,11 @@ import ru.trkpo.cloudstorage.application.auth.AuthError;
 import ru.trkpo.cloudstorage.application.auth.AuthException;
 import ru.trkpo.cloudstorage.web.api.ApiProblem;
 
+@RequiredArgsConstructor
 @RestControllerAdvice(assignableTypes = AuthController.class)
 public class AuthExceptionHandler {
 
     private final OperationLogService operationLogService;
-
-    public AuthExceptionHandler(OperationLogService operationLogService) {
-        this.operationLogService = operationLogService;
-    }
 
     @ExceptionHandler(AuthException.class)
     public ResponseEntity<ApiProblem> handleAuthException(
@@ -45,16 +42,7 @@ public class AuthExceptionHandler {
                 new OperationContext(null, operationType(request), "SESSION", null, request.getRemoteAddr()),
                 error.detail()
         );
-        var problem = new ApiProblem(
-                "about:blank",
-                "Unauthorized",
-                401,
-                error.detail(),
-                error.code()
-        );
-        return ResponseEntity.status(401)
-                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                .body(problem);
+        return ApiProblem.from(error).response();
     }
 
     private static AuthError errorForPath(HttpServletRequest request) {

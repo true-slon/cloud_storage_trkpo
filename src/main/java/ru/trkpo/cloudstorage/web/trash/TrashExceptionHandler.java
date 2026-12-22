@@ -1,7 +1,7 @@
 package ru.trkpo.cloudstorage.web.trash;
 
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.http.MediaType;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -14,14 +14,11 @@ import ru.trkpo.cloudstorage.web.security.AccessTokenFilter;
 
 import java.util.UUID;
 
+@RequiredArgsConstructor
 @RestControllerAdvice(assignableTypes = TrashController.class)
 public class TrashExceptionHandler {
 
     private final OperationLogService operationLogService;
-
-    public TrashExceptionHandler(OperationLogService operationLogService) {
-        this.operationLogService = operationLogService;
-    }
 
     @ExceptionHandler(TrashException.class)
     public ResponseEntity<ApiProblem> handleTrashException(
@@ -39,15 +36,7 @@ public class TrashExceptionHandler {
                 ),
                 error.detail()
         );
-        return ResponseEntity.status(error.status())
-                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                .body(new ApiProblem(
-                        "about:blank",
-                        error.status().getReasonPhrase(),
-                        error.status().value(),
-                        error.detail(),
-                        error.code()
-                ));
+        return ApiProblem.from(error).response();
     }
 
     private static String operationType(HttpServletRequest request) {
@@ -75,14 +64,6 @@ public class TrashExceptionHandler {
                 ),
                 error.detail()
         );
-        return ResponseEntity.status(error.status())
-                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                .body(new ApiProblem(
-                        "about:blank",
-                        error.status().getReasonPhrase(),
-                        error.status().value(),
-                        error.detail(),
-                        error.code()
-                ));
+        return ApiProblem.from(error).response();
     }
 }

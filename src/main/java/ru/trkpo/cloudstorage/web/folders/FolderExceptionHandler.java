@@ -1,7 +1,7 @@
 package ru.trkpo.cloudstorage.web.folders;
 
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.http.MediaType;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -17,6 +17,7 @@ import ru.trkpo.cloudstorage.web.security.AccessTokenFilter;
 
 import java.util.UUID;
 
+@RequiredArgsConstructor
 @RestControllerAdvice(assignableTypes = {
         FolderController.class,
         ObjectNameController.class,
@@ -27,25 +28,12 @@ public class FolderExceptionHandler {
 
     private final OperationLogService operationLogService;
 
-    public FolderExceptionHandler(OperationLogService operationLogService) {
-        this.operationLogService = operationLogService;
-    }
-
     @ExceptionHandler(FolderException.class)
     public ResponseEntity<ApiProblem> handleFolderException(
             FolderException exception,
             HttpServletRequest request
     ) {
-        FolderError error = exception.getError();
-        return ResponseEntity.status(error.status())
-                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                .body(new ApiProblem(
-                        "about:blank",
-                        error.status().getReasonPhrase(),
-                        error.status().value(),
-                        error.detail(),
-                        error.code()
-                ));
+        return ApiProblem.from(exception.getError()).response();
     }
 
     @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
@@ -77,14 +65,6 @@ public class FolderExceptionHandler {
                 ),
                 error.detail()
         );
-        return ResponseEntity.status(error.status())
-                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                .body(new ApiProblem(
-                        "about:blank",
-                        error.status().getReasonPhrase(),
-                        error.status().value(),
-                        error.detail(),
-                        error.code()
-                ));
+        return ApiProblem.from(error).response();
     }
 }

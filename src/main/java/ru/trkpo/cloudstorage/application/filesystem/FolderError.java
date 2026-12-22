@@ -1,8 +1,15 @@
 package ru.trkpo.cloudstorage.application.filesystem;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.Accessors;
 import org.springframework.http.HttpStatus;
+import ru.trkpo.cloudstorage.application.ApplicationError;
 
-public enum FolderError {
+@Getter
+@RequiredArgsConstructor
+@Accessors(fluent = true)
+public enum FolderError implements ApplicationError {
     UNAUTHORIZED("UNAUTHORIZED", HttpStatus.UNAUTHORIZED, "Необходимо войти в систему"),
     ACCESS_DENIED("ACCESS_DENIED", HttpStatus.FORBIDDEN, "Нет доступа к объекту"),
     NAME_EMPTY("NAME_EMPTY", HttpStatus.BAD_REQUEST, "Название не может быть пустым"),
@@ -24,22 +31,4 @@ public enum FolderError {
     private final String code;
     private final HttpStatus status;
     private final String detail;
-
-    FolderError(String code, HttpStatus status, String detail) {
-        this.code = code;
-        this.status = status;
-        this.detail = detail;
-    }
-
-    public String code() {
-        return code;
-    }
-
-    public HttpStatus status() {
-        return status;
-    }
-
-    public String detail() {
-        return detail;
-    }
 }

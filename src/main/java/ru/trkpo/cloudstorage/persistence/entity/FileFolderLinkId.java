@@ -2,11 +2,17 @@ package ru.trkpo.cloudstorage.persistence.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.EqualsAndHashCode;
+import lombok.NoArgsConstructor;
 
 import java.io.Serializable;
-import java.util.Objects;
 import java.util.UUID;
 
+@EqualsAndHashCode
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor
 @Embeddable
 public class FileFolderLinkId implements Serializable {
 
@@ -15,29 +21,4 @@ public class FileFolderLinkId implements Serializable {
 
     @Column(name = "folder_id", nullable = false)
     private UUID folderId;
-
-    protected FileFolderLinkId() {
-    }
-
-    public FileFolderLinkId(UUID fileId, UUID folderId) {
-        this.fileId = fileId;
-        this.folderId = folderId;
-    }
-
-    @Override
-    public boolean equals(Object other) {
-        if (this == other) {
-            return true;
-        }
-        if (!(other instanceof FileFolderLinkId that)) {
-            return false;
-        }
-        return Objects.equals(fileId, that.fileId)
-                && Objects.equals(folderId, that.folderId);
-    }
-
-    @Override
-    public int hashCode() {
-        return Objects.hash(fileId, folderId);
-    }
 }

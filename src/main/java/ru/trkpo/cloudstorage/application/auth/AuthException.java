@@ -1,5 +1,8 @@
 package ru.trkpo.cloudstorage.application.auth;
 
+import lombok.Getter;
+
+@Getter
 public class AuthException extends RuntimeException {
 
     private final AuthError error;
@@ -7,9 +10,5 @@ public class AuthException extends RuntimeException {
     public AuthException(AuthError error) {
         super(error.detail());
         this.error = error;
-    }
-
-    public AuthError getError() {
-        return error;
     }
 }
