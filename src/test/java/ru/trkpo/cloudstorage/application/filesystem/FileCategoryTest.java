@@ -22,6 +22,16 @@ class FileCategoryTest {
     }
 
     @Test
+    void canListFilesOutsidePreviewCategories() {
+        for (String mime : java.util.List.of("application/zip", "application/octet-stream")) {
+            var file = new ru.trkpo.cloudstorage.persistence.entity.FileEntity(
+                    java.util.UUID.randomUUID(), null, "test.zip", mime, 1, null, "k", false,
+                    java.time.Instant.EPOCH, java.time.Instant.EPOCH);
+            assertNull(FileItemResponse.from(file, null, "").category());
+        }
+    }
+
+    @Test
     void returnsNoCategoryForUnsupportedOrMissingMimeType() {
         assertNull(FileCategory.fromMimeType("application/zip"));
         assertNull(FileCategory.fromMimeType("application/octet-stream"));
