@@ -1,13 +1,15 @@
 package ru.trkpo.cloudstorage.application.download;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.trkpo.cloudstorage.application.port.StoragePort;
 import ru.trkpo.cloudstorage.application.port.StoragePortException;
+import ru.trkpo.cloudstorage.application.storage.FileStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderStorage;
+import ru.trkpo.cloudstorage.application.storage.UserStorage;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FolderEntity;
-import ru.trkpo.cloudstorage.persistence.repository.FileRepository;
-import ru.trkpo.cloudstorage.persistence.repository.FolderRepository;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -21,66 +23,86 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 @Service
+@RequiredArgsConstructor
 public class DownloadService {
 
-    private final FileRepository fileRepository;
-    private final FolderRepository folderRepository;
+    private static final long ARCHIVE_LIMIT = 4L * 1024 * 1024 * 1024;
+    private final FileStorage fileStorage;
+    private final FolderStorage folderStorage;
     private final StoragePort storagePort;
+    private final UserStorage userStorage;
+    private final ArchiveReads archiveReads;
 
-    public DownloadService(
-            FileRepository fileRepository,
-            FolderRepository folderRepository,
-            StoragePort storagePort
-    ) {
-        this.fileRepository = fileRepository;
-        this.folderRepository = folderRepository;
-        this.storagePort = storagePort;
+    public sealed interface Download permits SingleFile, ArchiveReads.Archive {
     }
 
-    public record SingleFile(String name, long size, InputStream content) {
+    public record SingleFile(String name, long size, InputStream content) implements Download {
     }
 
     /** storageKey == null означает папку внутри архива. */
-    public record ArchiveEntry(String path, String storageKey) {
+    public record ArchiveEntry(String path, String storageKey, long size) {
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public SingleFile openFile(UUID userId, UUID fileId) {
-        FileEntity file = requireFile(userId, fileId);
+        userStorage.lockOwner(userId);
+        return openFileLocked(userId, fileId);
+    }
+
+    SingleFile openFileLocked(UUID userId, UUID fileId) {
+        FileEntity file = requireFile(userId, fileId, false);
         return new SingleFile(file.getName(), file.getSizeBytes(), retrieve(file.getStorageObjectKey()));
     }
 
-    @Transactional(readOnly = true)
-    public List<ArchiveEntry> planArchive(UUID userId, List<UUID> fileIds, List<UUID> folderIds) {
+    @Transactional
+    public ArchiveReads.Archive planArchive(UUID userId, List<UUID> fileIds, List<UUID> folderIds) {
         if (fileIds.isEmpty() && folderIds.isEmpty()) {
             throw new DownloadException(400, "EMPTY_SELECTION", "Не выбраны объекты для скачивания");
         }
+        if (fileIds.stream().anyMatch(java.util.Objects::isNull) || folderIds.stream().anyMatch(java.util.Objects::isNull)) {
+            throw new DownloadException(400, "INVALID_REQUEST", "Некорректный запрос");
+        }
+        // All mutations lock the same owner. Release the lock before writing the HTTP body.
+        userStorage.lockOwner(userId);
+        return planArchiveLocked(userId, fileIds, folderIds);
+    }
+
+    ArchiveReads.Archive planArchiveLocked(UUID userId, List<UUID> fileIds, List<UUID> folderIds) {
+        boolean multiple = fileIds.size() + folderIds.size() > 1;
         List<ArchiveEntry> entries = new ArrayList<>();
         Set<String> usedNames = new HashSet<>();
         for (UUID fileId : new HashSet<>(fileIds)) {
-            FileEntity file = requireFile(userId, fileId);
-            entries.add(new ArchiveEntry(unique(file.getName(), usedNames), file.getStorageObjectKey()));
+            FileEntity file = requireFile(userId, fileId, multiple);
+            entries.add(new ArchiveEntry(unique(file.getName(), usedNames), file.getStorageObjectKey(), file.getSizeBytes()));
         }
         for (UUID folderId : new HashSet<>(folderIds)) {
-            FolderEntity root = folderRepository.findByIdAndOwner_Id(folderId, userId)
+            FolderEntity root = folderStorage.findOwned(folderId, userId)
                     .filter(folder -> !folder.isDeleted())
-                    .orElseThrow(() -> new DownloadException(404, "FOLDER_NOT_FOUND", "Папка не найдена"));
+                    .orElseThrow(() -> missing(multiple));
             addFolder(userId, root, unique(root.getName(), usedNames), entries);
         }
-        return entries;
+        long remaining = ARCHIVE_LIMIT;
+        for (var entry : entries) {
+            if (entry.size() > remaining) {
+                throw new DownloadException(413, "ARCHIVE_TOO_LARGE",
+                        "Размер архива превышает 4 ГБ. Скачайте выбранные объекты частями не более 4 ГБ каждая");
+            }
+            remaining -= entry.size();
+        }
+        return archiveReads.retain(entries);
     }
 
     private void addFolder(UUID userId, FolderEntity root, String rootName, List<ArchiveEntry> entries) {
         List<FolderEntity> folders = new ArrayList<>();
         folders.add(root);
-        folderRepository.findByOwner_IdAndFullPathStartingWith(userId, root.getFullPath() + "/").stream()
+        folderStorage.descendants(userId, root.getFullPath() + "/").stream()
                 .filter(folder -> !folder.isDeleted())
                 .forEach(folders::add);
         for (FolderEntity folder : folders) {
             String prefix = rootName + folder.getFullPath().substring(root.getFullPath().length()) + "/";
-            entries.add(new ArchiveEntry(prefix, null));
-            for (FileEntity file : fileRepository.findActiveInFolder(userId, folder.getId())) {
-                entries.add(new ArchiveEntry(prefix + file.getName(), file.getStorageObjectKey()));
+            entries.add(new ArchiveEntry(prefix, null, 0));
+            for (FileEntity file : fileStorage.activeIn(userId, folder.getId())) {
+                entries.add(new ArchiveEntry(prefix + file.getName(), file.getStorageObjectKey(), file.getSizeBytes()));
             }
         }
     }
@@ -101,9 +123,16 @@ public class DownloadService {
         zip.finish();
     }
 
-    private FileEntity requireFile(UUID userId, UUID fileId) {
-        return fileRepository.findByIdAndOwner_IdAndDeletedFalse(fileId, userId)
-                .orElseThrow(() -> new DownloadException(404, "FILE_NOT_FOUND", "Файл не найден"));
+    private static DownloadException missing(boolean multiple) {
+        return multiple
+                ? new DownloadException(404, "SELECTION_CHANGED",
+                        "Часть выбранных объектов удалена. Обновите список и повторите скачивание")
+                : new DownloadException(404, "OBJECT_NOT_FOUND", "Объект не найден. Возможно, он был удалён");
+    }
+
+    private FileEntity requireFile(UUID userId, UUID fileId, boolean multiple) {
+        return fileStorage.findActive(fileId, userId)
+                .orElseThrow(() -> missing(multiple));
     }
 
     private InputStream retrieve(String storageKey) {
