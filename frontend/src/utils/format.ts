@@ -25,22 +25,42 @@ export function formatDateTime(value: string): string {
   }).replace(", ", " ");
 }
 
+const categoryLabels = {
+  IMAGE: "Изображение",
+  VIDEO: "Видео",
+  DOCUMENT: "Документ",
+  AUDIO: "Аудио"
+};
+
+function typeLabel(label: string, extension?: string | null): string {
+  return extension ? `${label} (${extension.toUpperCase()})` : label;
+}
+
+export function formatFileType(mimeType: string | null, extension?: string): string {
+  const mime = mimeType?.split(";", 1)[0].trim().toLowerCase() ?? "";
+  let label = "Файл";
+  if (mime.startsWith("image/")) label = categoryLabels.IMAGE;
+  else if (mime.startsWith("video/")) label = categoryLabels.VIDEO;
+  else if (mime.startsWith("audio/")) label = categoryLabels.AUDIO;
+  else if (/^application\/(zip|x-zip-compressed|x-7z-compressed|x-rar-compressed|vnd\.rar|x-tar|gzip|x-gzip)$/.test(mime)) {
+    label = "Архив";
+  } else if (mime.startsWith("text/") || mime === "application/pdf" || mime === "application/rtf"
+      || mime === "application/msword" || mime.startsWith("application/vnd.ms-")
+      || mime.startsWith("application/vnd.openxmlformats-officedocument.")
+      || mime.startsWith("application/vnd.oasis.opendocument.")) {
+    label = categoryLabels.DOCUMENT;
+  }
+  return typeLabel(label, extension);
+}
+
 export function formatType(properties: {
   type: "FILE" | "FOLDER";
   category: "IMAGE" | "VIDEO" | "DOCUMENT" | "AUDIO" | null;
   extension: string | null;
 }): string {
   if (properties.type === "FOLDER") return "Папка";
-  const categoryLabels = {
-    IMAGE: "Изображение",
-    VIDEO: "Видео",
-    DOCUMENT: "Документ",
-    AUDIO: "Аудио"
-  };
   const base = properties.category ? categoryLabels[properties.category] : "Файл";
-  return properties.extension
-    ? `${base} (${properties.extension.toUpperCase()})`
-    : base;
+  return typeLabel(base, properties.extension);
 }
 
 function bytesWord(value: number): string {

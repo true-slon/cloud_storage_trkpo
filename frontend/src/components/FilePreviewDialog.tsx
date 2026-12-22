@@ -1,67 +1,80 @@
 import { useEffect, useState } from "react";
 import type { FileItem } from "../api";
-import { ApiError, getFilePreview } from "../api";
+import { ApiError, waitForFilePreview } from "../api";
+import { problemMessage } from "../problem";
 
 interface FilePreviewDialogProps {
   file: FileItem;
   onClose: () => void;
+  onMissing: (reason: unknown) => void;
+  onDownload: () => void;
 }
 
-export default function FilePreviewDialog({ file, onClose }: FilePreviewDialogProps) {
+type PreviewState = "loading" | "pending" | "delayed" | "failed" | "ready" | "error";
+
+export default function FilePreviewDialog({ file, onClose, onMissing, onDownload }: FilePreviewDialogProps) {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [text, setText] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [state, setState] = useState<PreviewState>("loading");
+  const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
   const [zoom, setZoom] = useState(100);
   const extension = file.fileExtension ? `.${file.fileExtension}` : "";
-  const isImage = file.mimeType.startsWith("image/");
-  const isPdf = file.mimeType === "application/pdf";
-  const isText = file.mimeType === "text/plain";
-  const isVideo = file.mimeType.startsWith("video/");
-  const isAudio = file.mimeType.startsWith("audio/");
+  const [mime, setMime] = useState(file.mimeType);
+  const [name, setName] = useState(file.fileName + extension);
+  const isImage = mime.startsWith("image/");
+  const isPdf = mime === "application/pdf";
+  const isText = mime === "text/plain";
+  const isVideo = mime.startsWith("video/");
+  const isAudio = mime.startsWith("audio/");
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     let createdUrl: string | null = null;
 
-    setLoading(true);
+    setState("loading");
     setError("");
     setObjectUrl(null);
     setText(null);
     setZoom(100);
 
-    getFilePreview(file.id)
-      .then(async ({ blob }) => {
-        if (isText) {
+    waitForFilePreview(file.id, signal, () => setState("pending"))
+      .then(async ({ blob, name }) => {
+        if (signal.aborted) return;
+        const type = blob.type.split(";")[0];
+        setMime(type);
+        if (name) setName(name);
+        if (type === "text/plain") {
           const content = await blob.text();
-          if (active) setText(content);
-          return;
+          if (signal.aborted) return;
+          setText(content);
+        } else {
+          createdUrl = URL.createObjectURL(blob);
+          setObjectUrl(createdUrl);
         }
-
-        createdUrl = URL.createObjectURL(blob);
-        if (active) setObjectUrl(createdUrl);
+        setState("ready");
       })
       .catch((reason: unknown) => {
-        if (!active) return;
-        if (reason instanceof ApiError && reason.code === "PREVIEW_NOT_READY") {
-          setError("Предпросмотр ещё создаётся. Попробуйте открыть файл немного позже.");
-        } else if (reason instanceof ApiError && reason.code === "UNSUPPORTED_TYPE") {
-          setError("Просмотр этого типа файла не поддерживается.");
-        } else if (reason instanceof Error) {
-          setError(reason.message);
+        if (signal.aborted) return;
+        if (reason instanceof ApiError && reason.status === 404) {
+          onClose();
+          onMissing(reason);
+        } else if (reason instanceof ApiError && reason.code === "PREVIEW_NOT_READY") {
+          setState("delayed");
+        } else if (reason instanceof ApiError && reason.code === "PREVIEW_GENERATION_FAILED") {
+          setState("failed");
         } else {
-          setError("Не удалось загрузить содержимое файла.");
+          setError(problemMessage(reason));
+          setState("error");
         }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
       });
 
     return () => {
-      active = false;
+      controller.abort();
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [file.id, isText]);
+  }, [file.id, attempt]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -87,7 +100,7 @@ export default function FilePreviewDialog({ file, onClose }: FilePreviewDialogPr
       >
         <header className="preview-modal-header">
           <h2 className="preview-modal-title" id="file-preview-title">
-            {file.fileName}{extension}
+            {name}
           </h2>
           <button
             type="button"
@@ -99,7 +112,7 @@ export default function FilePreviewDialog({ file, onClose }: FilePreviewDialogPr
           </button>
         </header>
 
-        {isImage && !loading && !error && objectUrl && (
+        {isImage && state === "ready" && objectUrl && (
           <div className="preview-toolbar" aria-label="Масштаб изображения">
             <button
               type="button"
@@ -125,9 +138,24 @@ export default function FilePreviewDialog({ file, onClose }: FilePreviewDialogPr
         )}
 
         <div className="preview-content">
-          {loading && <p className="preview-loading">Загружаем предпросмотр…</p>}
-          {!loading && error && <p className="preview-error" role="alert">{error}</p>}
-          {!loading && !error && isImage && objectUrl && (
+          {state === "loading" && <p role="status">Загружаем предпросмотр…</p>}
+          {state === "pending" && <p role="status">Предпросмотр ещё не готов. Проверяем автоматически…</p>}
+          {state === "delayed" && <p role="status">Предпросмотр пока не готов. Проверьте ещё раз позже.</p>}
+          {state === "failed" && <p role="alert">Не удалось создать предпросмотр. Можно скачать оригинал.</p>}
+          {state === "error" && <p className="preview-error" role="alert">{error}</p>}
+          {(state === "pending" || state === "delayed" || state === "failed") && (
+            <div className="preview-actions">
+              {state === "delayed" && (
+                <button type="button" className="button button-secondary" onClick={() => setAttempt(n => n + 1)}>
+                  Проверить ещё раз
+                </button>
+              )}
+              <button type="button" className="button button-primary" onClick={onDownload}>
+                Скачать оригинал
+              </button>
+            </div>
+          )}
+          {state === "ready" && isImage && objectUrl && (
             <img
               className="preview-image"
               src={objectUrl}
@@ -135,13 +163,13 @@ export default function FilePreviewDialog({ file, onClose }: FilePreviewDialogPr
               style={{ transform: `scale(${zoom / 100})` }}
             />
           )}
-          {!loading && !error && isPdf && objectUrl && (
+          {state === "ready" && isPdf && objectUrl && (
             <iframe className="preview-pdf" src={objectUrl} title={`Просмотр PDF: ${file.fileName}`} />
           )}
-          {!loading && !error && isText && text !== null && (
+          {state === "ready" && isText && text !== null && (
             <pre className="preview-text">{text}</pre>
           )}
-          {!loading && !error && isVideo && objectUrl && (
+          {state === "ready" && isVideo && objectUrl && (
             <video
               className="preview-video"
               src={objectUrl}
@@ -150,7 +178,7 @@ export default function FilePreviewDialog({ file, onClose }: FilePreviewDialogPr
               aria-label={`Видеоплеер: ${file.fileName}`}
             />
           )}
-          {!loading && !error && isAudio && objectUrl && (
+          {state === "ready" && isAudio && objectUrl && (
             <audio
               className="preview-audio"
               src={objectUrl}

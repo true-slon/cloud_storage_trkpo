@@ -1,3 +1,5 @@
+import { uploadBody } from "./utils/uploadBody.ts";
+
 export interface AuthTokens {
   accessToken: string;
   refreshToken: string;
@@ -36,7 +38,8 @@ export interface FileItem {
   fileExtension: string;
   mimeType: string;
   fileSizeBytes: number;
-  category: string;
+  nameMimeType: string;
+  category: string | null;
   previewStatus: string;
   parentFolderId: string | null;
   fullPath: string;
@@ -243,30 +246,32 @@ export type UploadResolution =
 export async function uploadFiles(
   files: File[],
   parentFolderId: string | null,
-  resolutions?: UploadResolution[]
+  resolutions?: UploadResolution[],
+  onProgress?: (bytes: number[]) => void
 ): Promise<FileItem[]> {
-  const query = parentFolderId
-    ? `?parentFolderId=${encodeURIComponent(parentFolderId)}`
-    : "";
-  if (files.length === 1 && !resolutions) {
-    const formData = new FormData();
-    formData.append("file", files[0]);
-    return [
-      await request<FileItem>(`/api/files${query}`, {
-        method: "POST",
-        body: formData
-      })
-    ];
+  const query = parentFolderId ? `?parentFolderId=${encodeURIComponent(parentFolderId)}` : "";
+  const { body, contentType, progress } = uploadBody(files, resolutions);
+  function transfer() {
+    return new Promise<Response>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `/api/files/batch${query}`);
+      xhr.setRequestHeader("Content-Type", contentType);
+      new Headers(withAccessToken({}).headers).forEach((value, key) => xhr.setRequestHeader(key, value));
+      xhr.upload.onprogress = event => onProgress?.(progress(event.loaded));
+      xhr.onerror = xhr.onabort = () => reject(new Error("Не удалось передать файлы"));
+      xhr.onload = () => resolve(new Response(xhr.responseText, {
+        status: xhr.status,
+        headers: { "Content-Type": xhr.getResponseHeader("Content-Type") ?? "" }
+      }));
+      xhr.send(body);
+    });
   }
-  const formData = new FormData();
-  files.forEach((file) => formData.append("files", file));
-  if (resolutions) {
-    formData.append("resolutions", new Blob([JSON.stringify(resolutions)], { type: "application/json" }));
+  let response = await transfer();
+  if (response.status === 401 && localStorage.getItem(REFRESH_TOKEN_KEY)) {
+    await refreshSession();
+    response = await transfer();
   }
-  return request<FileItem[]>(`/api/files/batch${query}`, {
-    method: "POST",
-    body: formData
-  });
+  return readResponse<FileItem[]>(response);
 }
 
 export async function renameObject(
@@ -539,26 +544,81 @@ export async function downloadObjects(
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement("a");
   link.href = url;
-  link.download = single ? single.name : "download.zip";
+  link.download = single ? responseFileName(response) ?? single.name : "download.zip";
   document.body.append(link);
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-export async function getFilePreview(fileId: string): Promise<{ blob: Blob }> {
+function responseFileName(response: Response): string | undefined {
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const value = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+  if (!value) return undefined;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return undefined;
+  }
+}
+
+export async function createShare(type: ObjectType, id: string, expiresAt: string | null) {
+  return request<{ id: string; path: string }>(`/app/v1/share/${type.toLowerCase()}/${id}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ expiresAt })
+  });
+}
+
+export async function revokeShare(id: string) {
+  return request<void>(`/app/v1/share/${id}`, { method: "DELETE" });
+}
+
+export async function getFilePreview(fileId: string, signal?: AbortSignal): Promise<{ blob: Blob; name?: string }> {
   const path = `/api/files/${encodeURIComponent(fileId)}/preview`;
-  let response = await fetch(path, withAccessToken({}));
+  let response = await fetch(path, withAccessToken({ signal }));
   if (response.status === 401 && localStorage.getItem(REFRESH_TOKEN_KEY)) {
     try {
       await refreshSession();
-      response = await fetch(path, withAccessToken({}));
-    } catch {
+    } catch (reason) {
       clearSession();
+      throw reason;
     }
+    response = await fetch(path, withAccessToken({ signal }));
   }
   if (!response.ok) await readResponse<never>(response);
-  return { blob: await response.blob() };
+  return { blob: await response.blob(), name: responseFileName(response) };
+}
+
+const PREVIEW_POLL_INTERVAL_MS = 3000;
+const PREVIEW_MAX_RECHECKS = 10;
+
+export async function waitForFilePreview(fileId: string, signal: AbortSignal, onPending: () => void) {
+  for (let attempt = 0; ; attempt++) {
+    signal.throwIfAborted();
+    try {
+      return await getFilePreview(fileId, signal);
+    } catch (reason) {
+      if (!(reason instanceof ApiError) || reason.code !== "PREVIEW_NOT_READY"
+          || attempt >= PREVIEW_MAX_RECHECKS) {
+        throw reason;
+      }
+    }
+
+    signal.throwIfAborted();
+    onPending();
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        signal.removeEventListener("abort", cancel);
+        resolve();
+      }, PREVIEW_POLL_INTERVAL_MS);
+      function cancel() {
+        clearTimeout(timer);
+        reject(signal.reason);
+      }
+      signal.addEventListener("abort", cancel, { once: true });
+    });
+  }
 }
 
 async function send<T>(
