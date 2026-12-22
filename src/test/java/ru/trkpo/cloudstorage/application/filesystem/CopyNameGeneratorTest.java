@@ -9,6 +9,14 @@ class CopyNameGeneratorTest {
     private final CopyNameGenerator generator = new CopyNameGenerator();
 
     @Test
+    void pathologicalExtensionStillLeavesRoomForBaseAndSuffix() {
+        String name = "x." + "a".repeat(253);
+        String generated = generator.uniqueFileName(name, name::equals);
+        assertEquals(255, generated.length());
+        assertEquals("x (1).", generated.substring(0, 6));
+    }
+
+    @Test
     void preservesExtensionAndUsesFirstAvailableCopyNumber() {
         String result = generator.uniqueFileName(
                 "report.pdf",
