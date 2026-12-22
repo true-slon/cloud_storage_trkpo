@@ -5,22 +5,23 @@ import ru.trkpo.cloudstorage.application.port.ClockPort;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 
 public class InMemoryCacheAdapter implements CachePort {
 
     private final ClockPort clock;
-    private final ConcurrentMap<String, CacheEntry> entries = new ConcurrentHashMap<>();
+    private final Map<String, CacheEntry> entries = new HashMap<>();
+    private final Map<String, Object> fills = new HashMap<>();
 
     public InMemoryCacheAdapter(ClockPort clock) {
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
     @Override
-    public Optional<String> get(String key) {
+    public synchronized Optional<String> get(String key) {
         requireKey(key);
         CacheEntry entry = entries.get(key);
         if (entry == null) {
@@ -34,19 +35,23 @@ public class InMemoryCacheAdapter implements CachePort {
     }
 
     @Override
-    public void put(String key, String value, Duration timeToLive) {
+    public synchronized Fill beginFill(String key, Duration timeToLive) {
         requireKey(key);
-        Objects.requireNonNull(value, "value must not be null");
-        Objects.requireNonNull(timeToLive, "timeToLive must not be null");
-        if (timeToLive.isZero() || timeToLive.isNegative()) {
-            throw new IllegalArgumentException("timeToLive must be positive");
+        Object token = new Object();
+        fills.put(key, token);
+        return value -> publish(key, token, value, timeToLive);
+    }
+
+    private synchronized void publish(String key, Object token, String value, Duration timeToLive) {
+        if (fills.remove(key, token)) {
+            entries.put(key, new CacheEntry(value, clock.now().plus(timeToLive)));
         }
-        entries.put(key, new CacheEntry(value, clock.now().plus(timeToLive)));
     }
 
     @Override
-    public void evict(String key) {
+    public synchronized void evict(String key) {
         requireKey(key);
+        fills.remove(key);
         entries.remove(key);
     }
 
