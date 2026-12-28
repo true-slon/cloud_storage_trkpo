@@ -1,18 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { MoveConflictResolution } from "../api";
 import type { ObjectRef } from "../utils/objectModel";
-import {
-  nameErrorMessage,
-  stripName,
-  validateName,
-  withInheritedExtension
-} from "../utils/nameValidator";
+import { nameErrorMessage, validateRename } from "../utils/nameValidator";
 import Modal from "./Modal";
 
 interface MoveConflictDialogProps {
   object: ObjectRef;
   busy: boolean;
   message: string;
+  missingSource?: { name: string; message: string };
   replaceUnavailable: boolean;
   onClearMessage: () => void;
   onResolve: (resolution: MoveConflictResolution, newName?: string) => Promise<void>;
@@ -23,6 +19,7 @@ export default function MoveConflictDialog({
   object,
   busy,
   message,
+  missingSource,
   replaceUnavailable,
   onClearMessage,
   onResolve,
@@ -32,10 +29,7 @@ export default function MoveConflictDialog({
   const [renaming, setRenaming] = useState(false);
   const [value, setValue] = useState(object.name);
   const isFile = object.type === "FILE";
-  const name = stripName(value);
-  const newName = isFile ? withInheritedExtension(name, object.extension) : name;
-  const unchanged = newName === object.name;
-  const validationCode = unchanged ? null : validateName(newName, { isFile });
+  const { finalName, unchanged, validationCode } = validateRename(value, object);
   const validationMessage = unchanged
     ? "Введите другое название"
     : nameErrorMessage(validationCode);
@@ -60,7 +54,7 @@ export default function MoveConflictDialog({
       return;
     }
     onClearMessage();
-    void onResolve("RENAME", newName);
+    void onResolve("RENAME", finalName);
   }
 
   return (
@@ -70,6 +64,12 @@ export default function MoveConflictDialog({
         if (!busy) onCancel();
       }}
     >
+      {missingSource && (
+        <p className="field-error" role="alert">
+          «<bdi>{missingSource.name}</bdi>»<br />
+          {missingSource.message}
+        </p>
+      )}
       <p className="move-conflict-copy">
         В папке назначения уже есть {isFile ? "файл" : "папка"} «{object.name}».
       </p>
@@ -112,9 +112,6 @@ export default function MoveConflictDialog({
               }}
             >
               Назад
-            </button>
-            <button type="button" className="button button-quiet" disabled={busy} onClick={onCancel}>
-              Отмена
             </button>
             <button
               type="submit"
@@ -159,9 +156,6 @@ export default function MoveConflictDialog({
             }}
           >
             Переименовать
-          </button>
-          <button type="button" className="button button-quiet" disabled={busy} onClick={onCancel}>
-            Отмена
           </button>
         </div>
       )}
