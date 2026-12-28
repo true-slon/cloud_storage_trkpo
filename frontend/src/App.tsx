@@ -37,6 +37,7 @@ import SearchResults from "./components/SearchResults";
 import useSearch from "./hooks/useSearch";
 import { formatDateTime, formatFileType, formatSize } from "./utils/format";
 import useObjectActions from "./hooks/useObjectActions";
+import FolderBreadcrumbs from "./components/FolderBreadcrumbs";
 import FolderPickerDialog from "./components/FolderPickerDialog";
 import MoveConflictDialog from "./components/MoveConflictDialog";
 import DeleteDialog from "./components/DeleteDialog";
@@ -844,7 +845,7 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
           <div className="page-heading">
             <div>
               <p className="eyebrow">ВАША БИБЛИОТЕКА</p>
-              <h1>{currentFolder?.folderName ?? "Мои файлы"}</h1>
+              <h1 title={currentFolder?.folderName}>{currentFolder?.folderName ?? "Мои файлы"}</h1>
               <p className="muted">Управляйте файлами и папками в одном месте.</p>
             </div>
             <div className="actions">
@@ -862,17 +863,7 @@ function Drive({ onSignOut }: { onSignOut: () => void }) {
             </div>
           </div>
 
-          <div className="breadcrumb">
-            <button onClick={() => navigateTo(-1)}>Мои файлы</button>
-            {breadcrumbs.map((folder, index) => (
-              <span className="breadcrumb-part" key={folder.id}>
-                <span className="crumb-chevron">/</span>
-                {index === breadcrumbs.length - 1
-                  ? <span className="crumb-current">{folder.folderName}</span>
-                  : <button onClick={() => navigateTo(index)}>{folder.folderName}</button>}
-              </span>
-            ))}
-          </div>
+          <FolderBreadcrumbs folders={breadcrumbs} onNavigate={navigateTo} />
 
           {showFolderForm && (
             <form className="folder-form" onSubmit={submitFolder}>

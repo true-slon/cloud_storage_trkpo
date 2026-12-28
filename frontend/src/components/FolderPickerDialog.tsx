@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getFolderListing, type FolderItem } from "../api";
 import { problemMessage } from "../problem";
+import FolderBreadcrumbs from "./FolderBreadcrumbs";
 import Modal from "./Modal";
 
 interface FolderPickerDialogProps {
@@ -20,6 +21,10 @@ export default function FolderPickerDialog({
   const [error, setError] = useState("");
   const currentFolder = breadcrumbs.at(-1) ?? null;
   const actionLabel = operation === "copy" ? "Копировать" : "Переместить";
+
+  const actionText = currentFolder
+    ? `${actionLabel} в «${currentFolder.folderName}»`
+    : `${actionLabel} в корень`;
 
   useEffect(() => {
     let active = true;
@@ -49,36 +54,21 @@ export default function FolderPickerDialog({
           <button type="button" className="button button-quiet" onClick={onClose}>Отмена</button>
           <button
             type="button"
-            className="button button-primary"
-            data-autofocus
+            className="button button-primary folder-picker-confirm"
+            title={actionText}
             disabled={loading || Boolean(error)}
             onClick={() => onSelect(currentFolder?.id ?? null)}
           >
-            {currentFolder
-              ? `${actionLabel} в «${currentFolder.folderName}»`
-              : `${actionLabel} в корень`}
+            <span>{actionText}</span>
           </button>
         </>
       )}
     >
-      <nav className="folder-picker-breadcrumb" aria-label="Путь папки назначения">
-        <button type="button" onClick={() => setBreadcrumbs([])}>Мои файлы</button>
-        {breadcrumbs.map((folder, index) => (
-          <span key={folder.id}>
-            <span className="crumb-chevron"> / </span>
-            {index === breadcrumbs.length - 1
-              ? <span className="crumb-current">{folder.folderName}</span>
-              : (
-                <button
-                  type="button"
-                  onClick={() => setBreadcrumbs((current) => current.slice(0, index + 1))}
-                >
-                  {folder.folderName}
-                </button>
-              )}
-          </span>
-        ))}
-      </nav>
+      <FolderBreadcrumbs
+        picker
+        folders={breadcrumbs}
+        onNavigate={index => setBreadcrumbs(current => current.slice(0, index + 1))}
+      />
       {loading ? (
         <p className="properties-status">Загружаем папки…</p>
       ) : error ? (
@@ -93,7 +83,7 @@ export default function FolderPickerDialog({
               onClick={() => setBreadcrumbs((current) => [...current, folder])}
             >
               <span className="folder-picker-icon">▰</span>
-              <span>{folder.folderName}</span>
+              <span title={folder.folderName}>{folder.folderName}</span>
               <span aria-hidden="true">›</span>
             </button>
           ))}
