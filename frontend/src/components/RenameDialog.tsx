@@ -3,37 +3,26 @@ import { renameObject } from "../api";
 import type { ObjectRef } from "../utils/objectModel";
 import { problemMessage } from "../problem";
 import Modal from "./Modal";
-import {
-  nameErrorMessage,
-  stripName,
-  validateName,
-  withInheritedExtension
-} from "../utils/nameValidator";
+import { nameErrorMessage, validateRename } from "../utils/nameValidator";
 
 interface RenameDialogProps {
   object: ObjectRef;
   onClose: () => void;
   onRenamed: () => void;
+  onMissing: (reason: unknown) => void;
 }
 
 export default function RenameDialog({
   object,
   onClose,
-  onRenamed
+  onRenamed,
+  onMissing
 }: RenameDialogProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState(object.name);
   const [serverError, setServerError] = useState("");
   const [busy, setBusy] = useState(false);
-  const isFile = object.type === "FILE";
-  const name = stripName(value);
-  const unchanged = name === object.name;
-  const finalName = isFile
-    ? withInheritedExtension(name, object.extension)
-    : name;
-  const validationCode = unchanged
-    ? null
-    : validateName(finalName, { isFile });
+  const { name, validationCode } = validateRename(value, object);
   const clientError = validationCode ? nameErrorMessage(validationCode) : null;
   const error = clientError || serverError;
 
@@ -52,10 +41,6 @@ export default function RenameDialog({
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    if (unchanged) {
-      onClose();
-      return;
-    }
     if (validationCode) {
       inputRef.current?.focus();
       return;
@@ -63,11 +48,13 @@ export default function RenameDialog({
     setBusy(true);
     setServerError("");
     try {
+      // Only the server knows whether the name is still current after edits in another tab.
       await renameObject(object.type, object.id, name);
       onRenamed();
       onClose();
     } catch (reason) {
       setServerError(problemMessage(reason));
+      onMissing(reason);
     } finally {
       setBusy(false);
     }

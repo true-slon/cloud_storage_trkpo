@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, searchObjects, type SearchParameters, type SearchResult } from "../api";
 
-export const SEARCH_DEBOUNCE_MS = 200;
-
 export type SearchStatus = "idle" | "loading" | "ready" | "error";
 
 export interface SearchState {
@@ -34,26 +32,28 @@ export default function useSearch({
 
   useEffect(() => {
     if (!request.query) return;
+    // No stored name exceeds 255 code points. Avoid oversized request URLs.
+    if (Array.from(request.query).length > 255) {
+      setSettled({ request, state: { status: "ready", results: [], error: null } });
+      return;
+    }
 
     const controller = new AbortController();
 
-    const timer = window.setTimeout(() => {
-      searchObjects(request, controller.signal)
-        .then((results) => {
-          if (controller.signal.aborted) return;
-          setSettled({ request, state: { status: "ready", results, error: null } });
-        })
-        .catch((reason: unknown) => {
-          if (controller.signal.aborted) return;
-          if (reason instanceof ApiError && reason.status === 401) {
-            unauthorizedRef.current?.();
-          }
-          setSettled({ request, state: { status: "error", results: [], error: reason } });
-        });
-    }, SEARCH_DEBOUNCE_MS);
+    searchObjects(request, controller.signal)
+      .then((results) => {
+        if (controller.signal.aborted) return;
+        setSettled({ request, state: { status: "ready", results, error: null } });
+      })
+      .catch((reason: unknown) => {
+        if (controller.signal.aborted) return;
+        if (reason instanceof ApiError && reason.status === 401) {
+          unauthorizedRef.current?.();
+        }
+        setSettled({ request, state: { status: "error", results: [], error: reason } });
+      });
 
     return () => {
-      window.clearTimeout(timer);
       controller.abort();
     };
   }, [request]);

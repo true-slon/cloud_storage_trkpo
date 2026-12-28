@@ -1,32 +1,20 @@
 package ru.trkpo.cloudstorage.application.audit;
 
-import jakarta.persistence.EntityManager;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import ru.trkpo.cloudstorage.application.port.ClockPort;
-import ru.trkpo.cloudstorage.persistence.entity.OperationLogEntity;
-import ru.trkpo.cloudstorage.persistence.entity.UserEntity;
-import ru.trkpo.cloudstorage.persistence.repository.OperationLogRepository;
+import ru.trkpo.cloudstorage.application.storage.OperationLogStorage;
 
 import java.util.Objects;
 
 @Service
+@RequiredArgsConstructor
 public class OperationLogService {
 
-    private final OperationLogRepository operationLogRepository;
-    private final EntityManager entityManager;
+    private final OperationLogStorage operations;
     private final ClockPort clock;
-
-    public OperationLogService(
-            OperationLogRepository operationLogRepository,
-            EntityManager entityManager,
-            ClockPort clock
-    ) {
-        this.operationLogRepository = operationLogRepository;
-        this.entityManager = entityManager;
-        this.clock = clock;
-    }
 
     @Transactional
     public void recordSuccess(OperationContext context) {
@@ -49,19 +37,6 @@ public class OperationLogService {
 
     private void record(OperationContext context, OperationOutcome outcome, String errorMessage) {
         Objects.requireNonNull(context, "context must not be null");
-        UserEntity user = context.userId() == null
-                ? null
-                : entityManager.getReference(UserEntity.class, context.userId());
-        var entry = new OperationLogEntity(
-                user,
-                context.operationType(),
-                context.entityType(),
-                context.entityId(),
-                outcome.name(),
-                context.ipAddress(),
-                errorMessage,
-                clock.now()
-        );
-        operationLogRepository.saveAndFlush(entry);
+        operations.append(context, outcome, errorMessage, clock.now());
     }
 }

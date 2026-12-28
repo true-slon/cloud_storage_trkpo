@@ -1,12 +1,12 @@
 package ru.trkpo.cloudstorage.application.preview;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.trkpo.cloudstorage.application.port.StoragePort;
 import ru.trkpo.cloudstorage.application.port.StoragePortException;
+import ru.trkpo.cloudstorage.application.storage.FileStorage;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
-import ru.trkpo.cloudstorage.persistence.entity.FilePreviewStatus;
-import ru.trkpo.cloudstorage.persistence.repository.FileRepository;
 
 import java.util.Locale;
 import java.util.UUID;
@@ -14,21 +14,18 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 @Service
+@RequiredArgsConstructor
 public class PreviewContentService {
 
     private static final Pattern BYTE_RANGE = Pattern.compile("bytes=(\\d*)-(\\d*)");
 
-    private final FileRepository fileRepository;
+    private final FileStorage fileStorage;
     private final StoragePort storagePort;
 
-    public PreviewContentService(FileRepository fileRepository, StoragePort storagePort) {
-        this.fileRepository = fileRepository;
-        this.storagePort = storagePort;
-    }
-
-    @Transactional(readOnly = true)
+    // Pin the file version until the storage stream is open, then release the row lock.
+    @Transactional
     public PreviewContent open(UUID userId, UUID fileId, String rangeHeader) {
-        FileEntity file = fileRepository.findByIdAndOwner_IdAndDeletedFalse(fileId, userId)
+        FileEntity file = fileStorage.lockForPreview(fileId, userId)
                 .orElseThrow(() -> new PreviewException(PreviewError.FILE_NOT_FOUND));
         String mimeType = file.getMimeType().toLowerCase(Locale.ROOT);
 
@@ -36,14 +33,12 @@ public class PreviewContentService {
         String storageKey;
         long totalLength;
         if (mimeType.startsWith("image/")) {
-            requireReadyPreview(file);
             contentType = "image/webp";
-            storageKey = file.getPreviewStorageKey();
+            storageKey = previewKey(file);
             totalLength = -1;
         } else if (mimeType.startsWith("video/")) {
-            requireReadyPreview(file);
             contentType = "video/webm";
-            storageKey = file.getPreviewStorageKey();
+            storageKey = previewKey(file);
             totalLength = -1;
         } else if (mimeType.startsWith("audio/")) {
             contentType = mimeType;
@@ -82,11 +77,19 @@ public class PreviewContentService {
         }
     }
 
-    private static void requireReadyPreview(FileEntity file) {
-        if (file.getPreviewStatus() != FilePreviewStatus.READY
-                || file.getPreviewStorageKey() == null) {
-            throw new PreviewException(PreviewError.PREVIEW_NOT_READY);
-        }
+    private static String previewKey(FileEntity file) {
+        return switch (file.getPreviewStatus()) {
+            case PENDING -> throw new PreviewException(PreviewError.PREVIEW_NOT_READY);
+            case FAILED -> throw new PreviewException(PreviewError.PREVIEW_GENERATION_FAILED);
+            case UNSUPPORTED -> throw new PreviewException(PreviewError.UNSUPPORTED_TYPE);
+            case READY -> {
+                String key = file.getPreviewStorageKey();
+                if (key == null || key.isBlank()) {
+                    throw new PreviewException(PreviewError.PREVIEW_GENERATION_FAILED);
+                }
+                yield key;
+            }
+        };
     }
 
     private static ByteRange parseRange(String rangeHeader, long totalLength) {

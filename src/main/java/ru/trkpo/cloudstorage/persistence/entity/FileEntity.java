@@ -9,10 +9,17 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.Instant;
 import java.util.UUID;
 
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@DynamicUpdate
 @Entity
 @Table(name = "files")
 public class FileEntity {
@@ -55,9 +62,6 @@ public class FileEntity {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    protected FileEntity() {
-    }
-
     public FileEntity(
             UUID id,
             UserEntity owner,
@@ -82,62 +86,14 @@ public class FileEntity {
         this.updatedAt = updatedAt;
     }
 
-    public UUID getId() {
-        return id;
+    public void markModified(Instant modifiedAt) {
+        this.updatedAt = modifiedAt;
     }
 
-    public UserEntity getOwner() {
-        return owner;
+    public void rename(String name, Instant updatedAt) {
+        this.name = name;
+        this.updatedAt = updatedAt;
     }
-
-    public String getName() {
-        return name;
-    }
-
-    public String getMimeType() {
-        return mimeType;
-    }
-
-    public long getSizeBytes() {
-        return sizeBytes;
-    }
-
-    public String getChecksumSha256() {
-        return checksumSha256;
-    }
-
-    public String getStorageObjectKey() {
-        return storageObjectKey;
-    }
-
-    public boolean isDeleted() {
-        return deleted;
-    }
-
-    public FilePreviewStatus getPreviewStatus() {
-        return previewStatus;
-    }
-
-    public String getPreviewStorageKey() {
-        return previewStorageKey;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
-
-  public void markModified(Instant modifiedAt) { 
-      this.updatedAt = modifiedAt; 
-  } 
- 
-  public void rename(String name, Instant updatedAt) { 
-      this.name = name; 
-      this.updatedAt = updatedAt; 
-  }
 
     public void restore(String newName, Instant now) {
         name = newName;

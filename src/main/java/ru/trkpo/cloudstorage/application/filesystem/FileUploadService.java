@@ -1,30 +1,28 @@
 package ru.trkpo.cloudstorage.application.filesystem;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import ru.trkpo.cloudstorage.application.audit.OperationContext;
 import ru.trkpo.cloudstorage.application.audit.OperationLogService;
-import ru.trkpo.cloudstorage.application.cache.CacheInvalidator;
 import ru.trkpo.cloudstorage.application.port.ClockPort;
 import ru.trkpo.cloudstorage.application.port.ContentTypeDetector;
 import ru.trkpo.cloudstorage.application.port.IdGeneratorPort;
 import ru.trkpo.cloudstorage.application.port.StoragePort;
 import ru.trkpo.cloudstorage.application.port.StoragePortException;
+import ru.trkpo.cloudstorage.application.preview.FileUploadedEvent;
 import ru.trkpo.cloudstorage.application.quota.QuotaService;
 import ru.trkpo.cloudstorage.application.quota.StorageQuotaExceededException;
-import ru.trkpo.cloudstorage.application.preview.FileUploadedEvent;
+import ru.trkpo.cloudstorage.application.storage.FileStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderListingStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderStorage;
+import ru.trkpo.cloudstorage.application.storage.UserStorage;
 import ru.trkpo.cloudstorage.application.trash.StorageCleanupQueue;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FileFolderLinkEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FileFolderLinkId;
 import ru.trkpo.cloudstorage.persistence.entity.FolderEntity;
-import ru.trkpo.cloudstorage.persistence.repository.FileFolderLinkRepository;
-import ru.trkpo.cloudstorage.persistence.repository.FileRepository;
-import ru.trkpo.cloudstorage.persistence.repository.FolderRepository;
-import ru.trkpo.cloudstorage.persistence.repository.UserRepository;
 
 import java.io.IOException;
 import java.io.PushbackInputStream;
@@ -37,6 +35,7 @@ import java.util.Set;
 import java.util.UUID;
 
 @Service
+@RequiredArgsConstructor
 public class FileUploadService {
 
     public static final long MAX_FILE_SIZE_BYTES = 4L * 1024 * 1024 * 1024;
@@ -45,13 +44,12 @@ public class FileUploadService {
     private static final int CONTENT_TYPE_PREFIX_BYTES = 8192;
     private static final String DEFAULT_MIME_TYPE = "application/octet-stream";
 
-    private final FileRepository fileRepository;
-    private final FileFolderLinkRepository fileFolderLinkRepository;
-    private final FolderRepository folderRepository;
-    private final UserRepository userRepository;
+    private final FileStorage fileStorage;
+    private final FolderStorage folderStorage;
+    private final UserStorage userStorage;
     private final StoragePort storagePort;
     private final QuotaService quotaService;
-    private final CacheInvalidator cacheInvalidator;
+    private final FolderListingStorage listings;
     private final ContentTypeDetector contentTypeDetector;
     private final ApplicationEventPublisher eventPublisher;
     private final IdGeneratorPort idGenerator;
@@ -59,38 +57,7 @@ public class FileUploadService {
     private final OperationLogService operationLogService;
     private final CopyNameGenerator copyNameGenerator;
     private final StorageCleanupQueue storageCleanupQueue;
-
-    public FileUploadService(
-            FileRepository fileRepository,
-            FileFolderLinkRepository fileFolderLinkRepository,
-            FolderRepository folderRepository,
-            UserRepository userRepository,
-            StoragePort storagePort,
-            QuotaService quotaService,
-            CacheInvalidator cacheInvalidator,
-            ContentTypeDetector contentTypeDetector,
-            ApplicationEventPublisher eventPublisher,
-            IdGeneratorPort idGenerator,
-            ClockPort clock,
-            OperationLogService operationLogService,
-            CopyNameGenerator copyNameGenerator,
-            StorageCleanupQueue storageCleanupQueue
-    ) {
-        this.fileRepository = fileRepository;
-        this.fileFolderLinkRepository = fileFolderLinkRepository;
-        this.folderRepository = folderRepository;
-        this.userRepository = userRepository;
-        this.storagePort = storagePort;
-        this.quotaService = quotaService;
-        this.cacheInvalidator = cacheInvalidator;
-        this.contentTypeDetector = contentTypeDetector;
-        this.eventPublisher = eventPublisher;
-        this.idGenerator = idGenerator;
-        this.clock = clock;
-        this.operationLogService = operationLogService;
-        this.copyNameGenerator = copyNameGenerator;
-        this.storageCleanupQueue = storageCleanupQueue;
-    }
+    private final StorageRollbackCleanup rollbackCleanup;
 
     @Transactional
     public FileItemResponse upload(UploadFileCommand command) {
@@ -108,9 +75,15 @@ public class FileUploadService {
 
         UUID userId = commands.getFirst().userId();
         UUID parentId = commands.getFirst().parentFolderId();
-        userRepository.lockOwner(userId);
+        userStorage.lockOwner(userId);
         FolderEntity folder = parentId == null ? null : requireOwnedFolder(parentId, userId);
-        List<PlannedUpload> uploads = planUploads(commands, resolutions, userId, parentId, folder);
+        List<PlannedUpload> uploads = planUploads(commands, resolutions, userId, parentId);
+        // Admission uses the selected bytes (F_Upl_8–9). Accounting uses the actual delta.
+        try {
+            quotaService.ensureAvailable(userId, uploads.stream().mapToLong(u -> u.command().sizeBytes()).sum());
+        } catch (StorageQuotaExceededException exception) {
+            throw new UploadException(UploadError.STORAGE_QUOTA_EXCEEDED, exception);
+        }
         adjustQuota(userId, uploads);
 
         return uploads.stream().map(upload -> storeUpload(upload, folder)).toList();
@@ -120,8 +93,7 @@ public class FileUploadService {
             List<UploadFileCommand> commands,
             List<UploadResolution> resolutions,
             UUID userId,
-            UUID parentId,
-            FolderEntity folder
+            UUID parentId
     ) {
         Set<String> reservedNames = new HashSet<>();
         List<PlannedUpload> uploads = new ArrayList<>();
@@ -145,7 +117,7 @@ public class FileUploadService {
                 if (resolution.action() == UploadResolution.Action.REPLACE) {
                     replacement = requireReplacement(userId, parentId, name, resolution.replaceFileId());
                     name = replacement.getName();
-                } else if (hasNameConflict(userId, folder, name)) {
+                } else if (folderStorage.nameTaken(userId, parentId, name)) {
                     throw new UploadException(UploadError.NAME_CONFLICT);
                 }
             }
@@ -161,7 +133,7 @@ public class FileUploadService {
             try {
                 name = copyNameGenerator.uniqueFileName(upload.name(), candidate ->
                         reservedNames.contains(NameValidator.comparisonKey(candidate))
-                                || hasNameConflict(userId, folder, candidate)
+                                || folderStorage.nameTaken(userId, parentId, candidate)
                 );
             } catch (IllegalArgumentException exception) {
                 throw new UploadException(UploadError.NAME_TOO_LONG, exception);
@@ -172,14 +144,12 @@ public class FileUploadService {
     }
 
     private FileEntity requireReplacement(UUID userId, UUID parentId, String name, UUID expectedId) {
-        var matches = parentId == null
-                ? fileRepository.findRootConflicts(userId, name, null)
-                : fileRepository.findIdsInFolderWithName(userId, parentId, name);
+        var matches = fileStorage.conflictIds(userId, parentId, name, null);
         if (matches.size() != 1 || !matches.getFirst().equals(expectedId)
-                || folderRepository.existsSiblingNamed(userId, parentId, name)) {
+                || folderStorage.folderExists(userId, parentId, name)) {
             throw new UploadException(UploadError.NAME_CONFLICT);
         }
-        return fileRepository.findByIdAndOwner_Id(expectedId, userId)
+        return fileStorage.lockOwned(expectedId, userId)
                 .orElseThrow(() -> new UploadException(UploadError.NAME_CONFLICT));
     }
 
@@ -206,21 +176,21 @@ public class FileUploadService {
 
         if (file == null) {
             file = new FileEntity(
-                    fileId, userRepository.getReferenceById(command.userId()), upload.name(), mimeType,
+                    fileId, userStorage.reference(command.userId()), upload.name(), mimeType,
                     command.sizeBytes(), null, storageKey, false, now, now
             );
-            fileRepository.saveAndFlush(file);
+            fileStorage.save(file);
             if (folder != null) {
-                fileFolderLinkRepository.saveAndFlush(new FileFolderLinkEntity(
+                fileStorage.link(new FileFolderLinkEntity(
                         new FileFolderLinkId(fileId, folder.getId()), file, folder, now
                 ));
             }
         } else {
             storageCleanupQueue.enqueueFileContent(file);
             file.replaceContent(mimeType, command.sizeBytes(), storageKey, now);
-            file = fileRepository.saveAndFlush(file);
-            fileFolderLinkRepository.findByFile_Id(fileId).forEach(link ->
-                    evictListing(command.userId(), link.getFolder().getId())
+            file = fileStorage.save(file);
+            fileStorage.locations(fileId).forEach(link ->
+                    listings.invalidate(command.userId(), link.getFolder().getId())
             );
         }
 
@@ -228,7 +198,7 @@ public class FileUploadService {
         operationLogService.recordSuccess(new OperationContext(
                 command.userId(), "FILE_UPLOAD", "FILE", fileId, command.ipAddress()
         ));
-        evictListing(command.userId(), command.parentFolderId());
+        listings.invalidate(command.userId(), command.parentFolderId());
 
         String parentPath = folder == null ? "" : folder.getFullPath();
         return FileItemResponse.from(file, command.parentFolderId(), parentPath);
@@ -243,7 +213,7 @@ public class FileUploadService {
                     contentTypeDetector.detect(prefix, name),
                     command.contentType()
             );
-            deleteStoredObjectOnRollback(storageKey);
+            rollbackCleanup.trackNewObject(storageKey);
             storagePort.store(storageKey, replayableContent, command.sizeBytes(), mimeType);
             return mimeType;
         } catch (IOException exception) {
@@ -251,10 +221,6 @@ public class FileUploadService {
         } catch (StoragePortException exception) {
             throw new UploadException(UploadError.STORAGE_UNAVAILABLE, exception);
         }
-    }
-
-    private void evictListing(UUID userId, UUID folderId) {
-        cacheInvalidator.evictAfterCommit(FolderService.cacheKey(userId, folderId));
     }
 
     private record PlannedUpload(
@@ -266,7 +232,7 @@ public class FileUploadService {
     }
 
     private FolderEntity requireOwnedFolder(UUID folderId, UUID userId) {
-        var folder = folderRepository.findById(folderId)
+        var folder = folderStorage.find(folderId)
                 .orElseThrow(() -> new UploadException(UploadError.TARGET_FOLDER_NOT_FOUND));
         if (!folder.getOwner().getId().equals(userId)) {
             throw new UploadException(UploadError.ACCESS_DENIED);
@@ -275,25 +241,6 @@ public class FileUploadService {
             throw new UploadException(UploadError.TARGET_FOLDER_NOT_FOUND);
         }
         return folder;
-    }
-
-    private boolean hasNameConflict(UUID userId, FolderEntity parent, String name) {
-        UUID parentId = parent == null ? null : parent.getId();
-        return folderRepository.existsSiblingNamed(userId, parentId, name)
-                || (parent == null
-                ? fileRepository.existsAtRootWithName(userId, name)
-                : fileRepository.existsInFolderWithName(userId, parentId, name));
-    }
-
-    private void deleteStoredObjectOnRollback(String storageKey) {
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCompletion(int status) {
-                if (status != STATUS_COMMITTED) {
-                    storagePort.delete(storageKey);
-                }
-            }
-        });
     }
 
     private static String validateName(String originalFilename) {

@@ -1,11 +1,12 @@
 package ru.trkpo.cloudstorage.web.files;
 
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.http.MediaType;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import ru.trkpo.cloudstorage.application.audit.OperationContext;
 import ru.trkpo.cloudstorage.application.audit.OperationLogService;
@@ -16,14 +17,12 @@ import ru.trkpo.cloudstorage.web.security.AccessTokenFilter;
 
 import java.util.UUID;
 
-@RestControllerAdvice(assignableTypes = FileController.class)
+@RequiredArgsConstructor
+// Multipart parsing can fail before Spring has selected a controller.
+@RestControllerAdvice
 public class FileUploadExceptionHandler {
 
     private final OperationLogService operationLogService;
-
-    public FileUploadExceptionHandler(OperationLogService operationLogService) {
-        this.operationLogService = operationLogService;
-    }
 
     @ExceptionHandler(UploadException.class)
     public ResponseEntity<ApiProblem> handleUploadException(
@@ -46,6 +45,11 @@ public class FileUploadExceptionHandler {
         return problem(UploadError.NO_FILES, request);
     }
 
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<ApiProblem> handleMalformedMultipart(HttpServletRequest request) {
+        return problem(UploadError.INVALID_BATCH, request);
+    }
+
     private ResponseEntity<ApiProblem> problem(UploadError error, HttpServletRequest request) {
         operationLogService.recordFailure(
                 new OperationContext(
@@ -57,14 +61,6 @@ public class FileUploadExceptionHandler {
                 ),
                 error.detail()
         );
-        return ResponseEntity.status(error.status())
-                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                .body(new ApiProblem(
-                        "about:blank",
-                        error.status().getReasonPhrase(),
-                        error.status().value(),
-                        error.detail(),
-                        error.code()
-                ));
+        return ApiProblem.from(error).response();
     }
 }

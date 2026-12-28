@@ -1,21 +1,21 @@
 package ru.trkpo.cloudstorage.application.trash;
 
-import ru.trkpo.cloudstorage.persistence.repository.UserRepository;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.trkpo.cloudstorage.application.audit.OperationContext;
 import ru.trkpo.cloudstorage.application.audit.OperationLogService;
-import ru.trkpo.cloudstorage.application.cache.CacheInvalidator;
-import ru.trkpo.cloudstorage.application.filesystem.FolderService;
+import ru.trkpo.cloudstorage.application.filesystem.CopyNameGenerator;
 import ru.trkpo.cloudstorage.application.port.ClockPort;
+import ru.trkpo.cloudstorage.application.storage.FileStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderListingStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderStorage;
+import ru.trkpo.cloudstorage.application.storage.TrashStorage;
+import ru.trkpo.cloudstorage.application.storage.UserStorage;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FileFolderLinkEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FolderEntity;
 import ru.trkpo.cloudstorage.persistence.entity.TrashEntryEntity;
-import ru.trkpo.cloudstorage.persistence.repository.FileFolderLinkRepository;
-import ru.trkpo.cloudstorage.persistence.repository.FileRepository;
-import ru.trkpo.cloudstorage.persistence.repository.FolderRepository;
-import ru.trkpo.cloudstorage.persistence.repository.TrashEntryRepository;
 
 import java.time.Duration;
 import java.util.Collection;
@@ -26,47 +26,25 @@ import java.util.Set;
 import java.util.UUID;
 
 @Service
+@RequiredArgsConstructor
 public class TrashRecoveryService {
 
-    private static final int MAX_NAME_CODE_POINTS = 255;
+    private static final CopyNameGenerator COPY_NAMES = new CopyNameGenerator();
     private static final String ROOT_FALLBACK_NOTIFICATION =
             "Исходная папка недоступна, объект восстановлен в корневую папку";
 
-    private final TrashEntryRepository trashEntryRepository;
-    private final FileRepository fileRepository;
-    private final FolderRepository folderRepository;
-    private final FileFolderLinkRepository fileFolderLinkRepository;
+    private final UserStorage userStorage;
+    private final TrashStorage trashStorage;
+    private final FileStorage fileStorage;
+    private final FolderStorage folderStorage;
     private final ClockPort clock;
-    private final CacheInvalidator cacheInvalidator;
+    private final FolderListingStorage listings;
     private final OperationLogService operationLogService;
-
-    private final UserRepository userRepository;
-
-    public TrashRecoveryService(
-            UserRepository userRepository,
-            TrashEntryRepository trashEntryRepository,
-            FileRepository fileRepository,
-            FolderRepository folderRepository,
-            FileFolderLinkRepository fileFolderLinkRepository,
-            ClockPort clock,
-            CacheInvalidator cacheInvalidator,
-            OperationLogService operationLogService
-    ) {
-        this.userRepository = userRepository;
-        this.trashEntryRepository = trashEntryRepository;
-        this.fileRepository = fileRepository;
-        this.folderRepository = folderRepository;
-        this.fileFolderLinkRepository = fileFolderLinkRepository;
-        this.clock = clock;
-        this.cacheInvalidator = cacheInvalidator;
-        this.operationLogService = operationLogService;
-    }
 
     @Transactional
     public List<TrashItemResponse> list(UUID userId, String ipAddress) {
         var now = clock.now();
-        List<TrashItemResponse> items = trashEntryRepository
-                .findByOwner_IdOrderByDeletedAtDesc(userId).stream()
+        List<TrashItemResponse> items = trashStorage.list(userId).stream()
                 .map(entry -> toResponse(entry, now))
                 .toList();
         operationLogService.recordSuccess(new OperationContext(
@@ -81,14 +59,17 @@ public class TrashRecoveryService {
 
     @Transactional
     public TrashRestoreResponse restore(UUID userId, UUID trashEntryId, String ipAddress) {
-        userRepository.lockOwner(userId);
-        TrashEntryEntity entry = trashEntryRepository.lockByIdAndOwnerId(trashEntryId, userId)
+        userStorage.lockOwner(userId);
+        TrashEntryEntity entry = trashStorage.lock(trashEntryId, userId)
                 .orElseThrow(() -> new TrashException(TrashError.TRASH_ENTRY_NOT_FOUND));
         var now = clock.now();
+        if (!now.isBefore(entry.getAutoDeleteAt())) {
+            throw new TrashException(TrashError.TRASH_ENTRY_NOT_FOUND);
+        }
         TrashRestoreResponse result = entry.getFile() != null
                 ? restoreFile(entry, userId, now)
                 : restoreFolder(entry, userId, now);
-        trashEntryRepository.delete(entry);
+        trashStorage.remove(entry);
         operationLogService.recordSuccess(new OperationContext(
                 userId,
                 "TRASH_RESTORE",
@@ -101,7 +82,7 @@ public class TrashRecoveryService {
 
     private TrashRestoreResponse restoreFile(TrashEntryEntity entry, UUID userId, java.time.Instant now) {
         FileEntity file = entry.getFile();
-        List<FileFolderLinkEntity> links = fileFolderLinkRepository.findByFile_Id(file.getId());
+        List<FileFolderLinkEntity> links = fileStorage.locations(file.getId());
         FolderEntity sourceFolder = links.stream()
                 .map(FileFolderLinkEntity::getFolder)
                 .filter(folder -> !folder.isDeleted() && folder.getOwner().getId().equals(userId))
@@ -112,9 +93,9 @@ public class TrashRecoveryService {
         String name = uniqueName(file.getName(), sourceFolder, userId, true);
         file.restore(name, now);
         if (restoredToRoot) {
-            fileFolderLinkRepository.deleteByFile_Id(file.getId());
+            fileStorage.unlinkAll(file.getId());
         }
-        evictListing(userId, sourceFolder == null ? null : sourceFolder.getId());
+        listings.invalidate(userId, sourceFolder == null ? null : sourceFolder.getId());
         String restoredPath = sourceFolder == null
                 ? "/" + name
                 : sourceFolder.getFullPath() + "/" + name;
@@ -140,20 +121,19 @@ public class TrashRecoveryService {
                 && oldParent.getOwner().getId().equals(userId)
                 ? oldParent
                 : null;
-        boolean restoredToRoot = oldParent != null && newParent == null;
+        boolean restoredToRoot = newParent == null && !entry.getOriginalPath().equals("/" + root.getName());
         String oldRootPath = root.getFullPath();
         String name = uniqueName(root.getName(), newParent, userId, false);
         String newRootPath = newParent == null ? "/" + name : newParent.getFullPath() + "/" + name;
 
-        List<UUID> subtreeIds = folderRepository.findSubtreeIds(userId, root.getId());
-        List<FolderEntity> folders = folderRepository.findByIdIn(subtreeIds);
-        Set<UUID> independentlyTrashedFolderIds = trashEntryRepository
-                .findByFolder_IdIn(subtreeIds).stream()
+        List<UUID> subtreeIds = folderStorage.subtreeIds(userId, root.getId());
+        List<FolderEntity> folders = folderStorage.subtreeFolders(subtreeIds);
+        Set<UUID> independentlyTrashedFolderIds = trashStorage.forFolders(subtreeIds).stream()
                 .map(trash -> trash.getFolder().getId())
                 .filter(id -> !id.equals(root.getId()))
                 .collect(HashSet::new, Set::add, Set::addAll);
-        List<FileEntity> files = fileFolderLinkRepository.findFilesInFolders(userId, subtreeIds);
-        Set<UUID> independentlyTrashedFileIds = trashEntryRepository.findByFile_IdIn(
+        List<FileEntity> files = fileStorage.allInFolders(userId, subtreeIds);
+        Set<UUID> independentlyTrashedFileIds = trashStorage.forFiles(
                         files.stream().map(FileEntity::getId).toList()
                 ).stream()
                 .map(trash -> trash.getFile().getId())
@@ -164,10 +144,8 @@ public class TrashRecoveryService {
             if (folder.getId().equals(root.getId())) {
                 continue;
             }
-            String rebasedPath = newRootPath + folder.getFullPath().substring(oldRootPath.length());
-            if (hasTrashedAncestorOrSelf(folder, independentlyTrashedFolderIds)) {
-                folder.updateFullPath(rebasedPath, now);
-            } else {
+            if (!hasTrashedAncestorOrSelf(folder, independentlyTrashedFolderIds)) {
+                String rebasedPath = newRootPath + folder.getFullPath().substring(oldRootPath.length());
                 folder.restore(folder.getParent(), folder.getName(), rebasedPath, now);
             }
         }
@@ -181,8 +159,7 @@ public class TrashRecoveryService {
             if (!file.isDeleted() || independentlyTrashedFileIds.contains(file.getId())) {
                 continue;
             }
-            boolean underIndependentlyTrashedFolder = fileFolderLinkRepository
-                    .findByFile_Id(file.getId()).stream()
+            boolean underIndependentlyTrashedFolder = fileStorage.locations(file.getId()).stream()
                     .map(link -> link.getFolder().getId())
                     .anyMatch(folderId -> hasTrashedFolderAncestor(
                             folderId,
@@ -194,8 +171,8 @@ public class TrashRecoveryService {
             }
         }
 
-        folderRepository.saveAll(folders);
-        fileRepository.saveAll(files);
+        folderStorage.saveAll(folders);
+        fileStorage.saveAll(files);
         evictFolderTree(userId, restoredFolderIds, newParent);
         String restoredPath = newRootPath;
         return new TrashRestoreResponse(
@@ -209,57 +186,10 @@ public class TrashRecoveryService {
     }
 
     private String uniqueName(String originalName, FolderEntity parent, UUID userId, boolean file) {
-        if (!hasNameConflict(originalName, parent, userId)) {
-            return originalName;
-        }
-        for (int suffix = 1; suffix > 0; suffix++) {
-            String candidate = file
-                    ? fileNameWithSuffix(originalName, suffix)
-                    : folderNameWithSuffix(originalName, suffix);
-            if (!hasNameConflict(candidate, parent, userId)) {
-                return candidate;
-            }
-        }
-        throw new IllegalStateException("Could not generate a unique restored name");
-    }
-
-    private boolean hasNameConflict(String name, FolderEntity parent, UUID userId) {
         UUID parentId = parent == null ? null : parent.getId();
-        return folderRepository.existsSiblingNamed(userId, parentId, name)
-                || (parent == null
-                ? fileRepository.existsAtRootWithName(userId, name)
-                : fileRepository.existsInFolderWithName(userId, parentId, name));
-    }
-
-    private static String fileNameWithSuffix(String name, int suffix) {
-        int dot = name.lastIndexOf('.');
-        String base = dot > 0 ? name.substring(0, dot) : name;
-        String extension = dot > 0 ? name.substring(dot) : "";
-        String tag = " (" + suffix + ")";
-        int extensionCapacity = Math.max(0, MAX_NAME_CODE_POINTS - tag.length());
-        extension = truncateCodePoints(extension, extensionCapacity);
-        int baseCapacity = Math.max(
-                1,
-                MAX_NAME_CODE_POINTS - codePointLength(tag) - codePointLength(extension)
-        );
-        return truncateCodePoints(base, baseCapacity) + tag + extension;
-    }
-
-    private static String folderNameWithSuffix(String name, int suffix) {
-        String tag = " (" + suffix + ")";
-        return truncateCodePoints(name, Math.max(1, MAX_NAME_CODE_POINTS - codePointLength(tag)))
-                + tag;
-    }
-
-    private static String truncateCodePoints(String value, int maxCodePoints) {
-        int length = value.codePointCount(0, value.length());
-        return length <= maxCodePoints
-                ? value
-                : value.substring(0, value.offsetByCodePoints(0, maxCodePoints));
-    }
-
-    private static int codePointLength(String value) {
-        return value.codePointCount(0, value.length());
+        return file
+                ? COPY_NAMES.uniqueFileName(originalName, name -> folderStorage.nameTaken(userId, parentId, name))
+                : COPY_NAMES.uniqueFolderName(originalName, name -> folderStorage.nameTaken(userId, parentId, name));
     }
 
     private static boolean hasTrashedAncestorOrSelf(
@@ -287,45 +217,37 @@ public class TrashRecoveryService {
     }
 
     private void evictFolderTree(UUID userId, Collection<UUID> folderIds, FolderEntity parent) {
-        if (parent == null) {
-            evictListing(userId, null);
-        } else {
-            evictListing(userId, parent.getId());
-        }
-        folderIds.forEach(folderId -> evictListing(userId, folderId));
-    }
-
-    private void evictListing(UUID userId, UUID parentId) {
-        cacheInvalidator.evictAfterCommit(FolderService.cacheKey(userId, parentId));
+        listings.invalidate(userId, parent == null ? null : parent.getId());
+        folderIds.forEach(folderId -> listings.invalidate(userId, folderId));
     }
 
     private long folderTrashSize(TrashEntryEntity entry) {
         UUID ownerId = entry.getOwner().getId();
         UUID rootId = entry.getFolder().getId();
-        List<UUID> subtree = folderRepository.findSubtreeIds(ownerId, rootId);
+        List<UUID> subtree = folderStorage.subtreeIds(ownerId, rootId);
         if (subtree.isEmpty()) {
             return 0;
         }
         Set<UUID> separateFolders = new HashSet<>();
-        trashEntryRepository.findByFolder_IdIn(subtree).forEach(item -> {
+        trashStorage.forFolders(subtree).forEach(item -> {
             UUID id = item.getFolder().getId();
             if (!id.equals(rootId)) {
                 separateFolders.add(id);
             }
         });
-        List<UUID> included = folderRepository.findByIdIn(subtree).stream()
+        List<UUID> included = folderStorage.subtreeFolders(subtree).stream()
                 .filter(folder -> !hasTrashedAncestorOrSelf(folder, separateFolders))
                 .map(FolderEntity::getId)
                 .toList();
         if (included.isEmpty()) {
             return 0;
         }
-        List<FileEntity> files = fileFolderLinkRepository.findFilesInFolders(ownerId, included);
+        List<FileEntity> files = fileStorage.allInFolders(ownerId, included);
         if (files.isEmpty()) {
             return 0;
         }
         Set<UUID> separateFiles = new HashSet<>();
-        trashEntryRepository.findByFile_IdIn(files.stream().map(FileEntity::getId).toList())
+        trashStorage.forFiles(files.stream().map(FileEntity::getId).toList())
                 .forEach(item -> separateFiles.add(item.getFile().getId()));
         return files.stream()
                 .filter(FileEntity::isDeleted)

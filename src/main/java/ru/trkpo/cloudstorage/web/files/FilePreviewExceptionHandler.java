@@ -1,5 +1,6 @@
 package ru.trkpo.cloudstorage.web.files;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -15,21 +16,12 @@ public class FilePreviewExceptionHandler {
     @ExceptionHandler(PreviewException.class)
     public ResponseEntity<ApiProblem> handlePreviewException(PreviewException exception) {
         PreviewError error = exception.getError();
-        ApiProblem problem = new ApiProblem(
-                "about:blank",
-                error.status().getReasonPhrase(),
-                error.status().value(),
-                error.detail(),
-                error.code()
-        );
+        var response = ResponseEntity.status(error.status())
+                .cacheControl(CacheControl.noStore())
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON);
         if (error == PreviewError.RANGE_NOT_SATISFIABLE) {
-            return ResponseEntity.status(error.status())
-                    .header(HttpHeaders.CONTENT_RANGE, "bytes */" + exception.getResourceSize())
-                    .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                    .body(problem);
+            response.header(HttpHeaders.CONTENT_RANGE, "bytes */" + exception.getResourceSize());
         }
-        return ResponseEntity.status(error.status())
-                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                .body(problem);
+        return response.body(ApiProblem.from(error));
     }
 }

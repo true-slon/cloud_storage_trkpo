@@ -7,10 +7,15 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import java.time.Instant;
 import java.util.UUID;
 
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Entity
 @Table(name = "folders")
 public class FolderEntity {
@@ -29,7 +34,7 @@ public class FolderEntity {
     @Column(nullable = false, length = 255)
     private String name;
 
-    @Column(name = "full_path", nullable = false, length = 4096)
+    @Column(name = "full_path", nullable = false, columnDefinition = "text")
     private String fullPath;
 
     @Column(name = "total_size_bytes", nullable = false)
@@ -43,9 +48,6 @@ public class FolderEntity {
 
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
-
-    protected FolderEntity() {
-    }
 
     public FolderEntity(
             UUID id,
@@ -67,56 +69,19 @@ public class FolderEntity {
         this.updatedAt = updatedAt;
     }
 
-    public UUID getId() {
-        return id;
+    public void updateLocation(FolderEntity parent, String fullPath, Instant updatedAt) {
+        updateLocation(parent, this.name, fullPath, updatedAt);
     }
 
-    public UserEntity getOwner() {
-        return owner;
+    public void updateLocation(FolderEntity parent, String name, String fullPath, Instant updatedAt) {
+        this.parent = parent;
+        rename(name, fullPath, updatedAt);
     }
 
-    public FolderEntity getParent() {
-        return parent;
-    }
-
-    public String getName() {
-        return name;
-    }
-
-    public String getFullPath() {
-        return fullPath;
-    }
-
-    public long getTotalSizeBytes() {
-        return totalSizeBytes;
-    }
-
-    public boolean isDeleted() {
-        return deleted;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
-
-
-    public void updateLocation(FolderEntity parent, String fullPath, Instant updatedAt) { 
-        updateLocation(parent, this.name, fullPath, updatedAt); 
-    } 
- 
-    public void updateLocation(FolderEntity parent, String name, String fullPath, Instant updatedAt) { 
-        this.parent = parent; 
-        rename(name, fullPath, updatedAt); 
-    } 
- 
-    public void rename(String name, String fullPath, Instant updatedAt) { 
-        this.name = name; 
-        this.fullPath = fullPath; 
-        this.updatedAt = updatedAt; 
+    public void rename(String name, String fullPath, Instant updatedAt) {
+        this.name = name;
+        this.fullPath = fullPath;
+        this.updatedAt = updatedAt;
     }
 
     public void restore(FolderEntity newParent, String newName, String newFullPath, Instant now) {

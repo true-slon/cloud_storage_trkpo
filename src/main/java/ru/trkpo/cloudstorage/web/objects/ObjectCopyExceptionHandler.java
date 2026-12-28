@@ -1,8 +1,8 @@
 package ru.trkpo.cloudstorage.web.objects;
 
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -17,14 +17,11 @@ import ru.trkpo.cloudstorage.web.security.AccessTokenFilter;
 
 import java.util.UUID;
 
+@RequiredArgsConstructor
 @RestControllerAdvice(assignableTypes = ObjectCopyController.class)
 public class ObjectCopyExceptionHandler {
 
     private final OperationLogService operationLogService;
-
-    public ObjectCopyExceptionHandler(OperationLogService operationLogService) {
-        this.operationLogService = operationLogService;
-    }
 
     @ExceptionHandler(ObjectCopyException.class)
     public ResponseEntity<ApiProblem> handleCopyException(
@@ -55,14 +52,6 @@ public class ObjectCopyExceptionHandler {
                 ),
                 error.detail()
         );
-        return ResponseEntity.status(error.status())
-                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                .body(new ApiProblem(
-                        "about:blank",
-                        error.status().getReasonPhrase(),
-                        error.status().value(),
-                        error.detail(),
-                        error.code()
-                ));
+        return ApiProblem.from(error).response();
     }
 }

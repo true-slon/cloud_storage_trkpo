@@ -1,5 +1,10 @@
 package ru.trkpo.cloudstorage.application.download;
 
+import lombok.Getter;
+import lombok.experimental.Accessors;
+
+@Getter
+@Accessors(fluent = true)
 public class DownloadException extends RuntimeException {
 
     private final int status;
@@ -9,13 +14,5 @@ public class DownloadException extends RuntimeException {
         super(detail);
         this.status = status;
         this.code = code;
-    }
-
-    public int status() {
-        return status;
-    }
-
-    public String code() {
-        return code;
     }
 }

@@ -8,9 +8,10 @@ import Modal from "./Modal";
 interface PropertiesDialogProps {
   object: ObjectRef;
   onClose: () => void;
+  onMissing: (reason: unknown) => void;
 }
 
-export default function PropertiesDialog({ object, onClose }: PropertiesDialogProps) {
+export default function PropertiesDialog({ object, onClose, onMissing }: PropertiesDialogProps) {
   const [data, setData] = useState<ObjectProperties | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -24,7 +25,9 @@ export default function PropertiesDialog({ object, onClose }: PropertiesDialogPr
         if (active) setData(properties);
       })
       .catch((reason) => {
-        if (active) setError(problemMessage(reason));
+        if (!active) return;
+        setError(problemMessage(reason));
+        onMissing(reason);
       })
       .finally(() => {
         if (active) setLoading(false);

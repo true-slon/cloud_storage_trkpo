@@ -8,9 +8,16 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.MapsId;
 import jakarta.persistence.Table;
 import jakarta.persistence.Column;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import java.time.Instant;
 
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor
 @Entity
 @Table(name = "link_files_folders")
 public class FileFolderLinkEntity {
@@ -30,35 +37,4 @@ public class FileFolderLinkEntity {
 
     @Column(name = "linked_at", nullable = false)
     private Instant linkedAt;
-
-    protected FileFolderLinkEntity() {
-    }
-
-    public FileFolderLinkEntity(
-            FileFolderLinkId id,
-            FileEntity file,
-            FolderEntity folder,
-            Instant linkedAt
-    ) {
-        this.id = id;
-        this.file = file;
-        this.folder = folder;
-        this.linkedAt = linkedAt;
-    }
-
-    public FileFolderLinkId getId() {
-        return id;
-    }
-
-    public FileEntity getFile() {
-        return file;
-    }
-
-    public FolderEntity getFolder() {
-        return folder;
-    }
-
-    public Instant getLinkedAt() {
-        return linkedAt;
-    }
 }

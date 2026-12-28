@@ -1,12 +1,13 @@
 package ru.trkpo.cloudstorage.application.trash;
 
+import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import ru.trkpo.cloudstorage.application.audit.OperationContext;
 import ru.trkpo.cloudstorage.application.audit.OperationLogService;
 import ru.trkpo.cloudstorage.application.scheduler.ScheduledTask;
-import ru.trkpo.cloudstorage.persistence.repository.TrashEntryRepository;
+import ru.trkpo.cloudstorage.application.storage.TrashStorage;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -16,29 +17,19 @@ import java.util.Map;
 import java.util.UUID;
 
 @Component
+@RequiredArgsConstructor
 public class ExpiredTrashCleanupTask implements ScheduledTask {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ExpiredTrashCleanupTask.class);
 
-    private final TrashEntryRepository trashEntryRepository;
+    private final TrashStorage trashStorage;
     private final TrashHardDeleteService trashHardDeleteService;
     private final OperationLogService operationLogService;
-
-    public ExpiredTrashCleanupTask(
-            TrashEntryRepository trashEntryRepository,
-            TrashHardDeleteService trashHardDeleteService,
-            OperationLogService operationLogService
-    ) {
-        this.trashEntryRepository = trashEntryRepository;
-        this.trashHardDeleteService = trashHardDeleteService;
-        this.operationLogService = operationLogService;
-    }
 
     @Override
     public void run(Instant currentTime) {
         Map<UUID, List<UUID>> expiredEntriesByOwner = new LinkedHashMap<>();
-        for (var entry : trashEntryRepository
-                .findByAutoDeleteAtLessThanEqualOrderByAutoDeleteAtAsc(currentTime)) {
+        for (var entry : trashStorage.expiredAt(currentTime)) {
             expiredEntriesByOwner.computeIfAbsent(
                     entry.getOwner().getId(),
                     ignored -> new ArrayList<>()

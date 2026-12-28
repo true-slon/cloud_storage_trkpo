@@ -1,17 +1,19 @@
 package ru.trkpo.cloudstorage.application.filesystem;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import ru.trkpo.cloudstorage.application.cache.CacheInvalidator;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import ru.trkpo.cloudstorage.application.port.ClockPort;
+import ru.trkpo.cloudstorage.application.storage.FileStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderListingStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderStorage;
 import ru.trkpo.cloudstorage.application.trash.MoveToTrashCommand;
 import ru.trkpo.cloudstorage.application.trash.TrashException;
 import ru.trkpo.cloudstorage.application.trash.TrashService;
 import ru.trkpo.cloudstorage.persistence.entity.FileFolderLinkEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FileFolderLinkId;
 import ru.trkpo.cloudstorage.persistence.entity.FolderEntity;
-import ru.trkpo.cloudstorage.persistence.repository.FileFolderLinkRepository;
-import ru.trkpo.cloudstorage.persistence.repository.FileRepository;
-import ru.trkpo.cloudstorage.persistence.repository.FolderRepository;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -21,31 +23,16 @@ import java.util.Set;
 import java.util.UUID;
 
 @Service
+@RequiredArgsConstructor
 public class ObjectMoveItemService {
 
-    private final FileRepository fileRepository;
-    private final FileFolderLinkRepository fileFolderLinkRepository;
-    private final FolderRepository folderRepository;
-    private final CacheInvalidator cacheInvalidator;
+    private final FileStorage fileStorage;
+    private final FolderStorage folderStorage;
+    private final FolderListingStorage listings;
     private final ClockPort clock;
     private final TrashService trashService;
 
-    public ObjectMoveItemService(
-            FileRepository fileRepository,
-            FileFolderLinkRepository fileFolderLinkRepository,
-            FolderRepository folderRepository,
-            CacheInvalidator cacheInvalidator,
-            ClockPort clock,
-            TrashService trashService
-    ) {
-        this.fileRepository = fileRepository;
-        this.fileFolderLinkRepository = fileFolderLinkRepository;
-        this.folderRepository = folderRepository;
-        this.cacheInvalidator = cacheInvalidator;
-        this.clock = clock;
-        this.trashService = trashService;
-    }
-
+    @Transactional(propagation = Propagation.MANDATORY)
     public ObjectMoveStatus move(
             UUID userId,
             ObjectReference object,
@@ -57,11 +44,10 @@ public class ObjectMoveItemService {
                 userId,
                 ObjectMoveError.TARGET_FOLDER_NOT_FOUND
         );
-        ObjectMoveStatus status = switch (object.type()) {
+        return switch (object.type()) {
             case FILE -> moveFile(userId, object, destination, ipAddress);
             case FOLDER -> moveFolder(userId, object, destination, ipAddress);
         };
-        return status;
     }
 
     private ObjectMoveStatus moveFile(
@@ -72,13 +58,13 @@ public class ObjectMoveItemService {
     ) {
         UUID destinationId = destination == null ? null : destination.getId();
         UUID fileId = object.id();
-        var file = fileRepository.findByIdAndOwner_Id(fileId, userId)
+        var file = fileStorage.lockOwned(fileId, userId)
                 .orElseThrow(() -> missingOrForeignFile(fileId));
         if (file.isDeleted()) {
             throw new ObjectMoveException(ObjectMoveError.OBJECT_NOT_FOUND);
         }
 
-        var links = fileFolderLinkRepository.findByFile_Id(fileId);
+        var links = fileStorage.locations(fileId);
         if (links.stream().anyMatch(link -> !link.getFolder().getOwner().getId().equals(userId))) {
             throw new ObjectMoveException(ObjectMoveError.ACCESS_DENIED);
         }
@@ -99,18 +85,12 @@ public class ObjectMoveItemService {
         }
 
         String targetName = object.resolution() == MoveConflictResolution.RENAME
-                ? validateFileName(object.newName())
+                ? validateName(NameValidator.withInheritedExtension(object.newName(),
+                        NameValidator.splitFileName(file.getName()).extension()), true)
                 : file.getName();
         boolean renamed = !targetName.equals(file.getName());
-        if (folderRepository.existsSiblingNamed(userId, destinationId, targetName)
-                || (destination == null
-                ? !fileRepository.findRootConflicts(userId, targetName, fileId).isEmpty()
-                : fileRepository.existsInFolderWithNameExcludingFile(
-                userId,
-                destinationId,
-                targetName,
-                fileId
-        ))) {
+        if (folderStorage.folderExists(userId, destinationId, targetName)
+                || fileStorage.nameTakenByOther(userId, destinationId, targetName, fileId)) {
             return conflictOrFail(replace);
         }
 
@@ -126,8 +106,7 @@ public class ObjectMoveItemService {
         } else { 
             file.markModified(now); 
         } 
-        fileRepository.saveAndFlush(file);
-
+        fileStorage.save(file);
 
         var destinationLink = links.stream()
                 .filter(link -> link.getFolder().getId().equals(destinationId))
@@ -136,11 +115,10 @@ public class ObjectMoveItemService {
                 .filter(link -> !link.getFolder().getId().equals(destinationId))
                 .toList();
         if (!linksToRemove.isEmpty()) {
-            fileFolderLinkRepository.deleteAll(linksToRemove);
-            fileFolderLinkRepository.flush();
+            fileStorage.unlink(linksToRemove);
         }
         if (destination != null && destinationLink.isEmpty()) {
-            fileFolderLinkRepository.saveAndFlush(new FileFolderLinkEntity(
+            fileStorage.link(new FileFolderLinkEntity(
                     new FileFolderLinkId(fileId, destinationId),
                     file,
                     destination,
@@ -173,7 +151,7 @@ public class ObjectMoveItemService {
         boolean replace = object.resolution() == MoveConflictResolution.REPLACE;
 
         String targetName = object.resolution() == MoveConflictResolution.RENAME
-                ? validateFolderName(object.newName())
+                ? validateName(object.newName(), false)
                 : folder.getName();
         boolean renamed = !targetName.equals(folder.getName());
         boolean alreadyInDestination = folder.getParent() == null ? destination == null : folder.getParent().getId().equals(destinationId);
@@ -195,13 +173,7 @@ public class ObjectMoveItemService {
         )) {
             return ObjectMoveStatus.CONFLICT;
         }
-        if (folderRepository.existsSiblingNamedExcludingFolder(
-                userId,
-                destinationId,
-                targetName,
-                folderId
-        ) || (destination == null ? fileRepository.existsAtRootWithName(userId, targetName)
-                : fileRepository.existsInFolderWithName(userId, destinationId, targetName))) {
+        if (folderStorage.nameTakenByOther(userId, destinationId, targetName, folderId)) {
             return conflictOrFail(replace);
         }
         if (alreadyInDestination && !renamed) {
@@ -210,7 +182,7 @@ public class ObjectMoveItemService {
 
         var affectedFolders = new ArrayList<FolderEntity>();
         affectedFolders.add(folder);
-        affectedFolders.addAll(folderRepository.findByOwner_IdAndFullPathStartingWith(
+        affectedFolders.addAll(folderStorage.descendants(
                 userId,
                 oldPath + "/"
         ));
@@ -219,6 +191,9 @@ public class ObjectMoveItemService {
         Set<UUID> affectedFolderIds = new HashSet<>();
         UUID sourceParentId = folder.getParent() == null ? null : folder.getParent().getId();
         for (FolderEntity affected : affectedFolders) {
+            if (affected.isDeleted()) {
+                continue;
+            }
             String updatedPath = newPath + affected.getFullPath().substring(oldPath.length());
             FolderEntity updatedParent = affected.getId().equals(folderId)
                     ? destination
@@ -228,7 +203,7 @@ public class ObjectMoveItemService {
             affectedFolderIds.add(affected.getId());
         }
 
-        folderRepository.saveAllAndFlush(affectedFolders);
+        folderStorage.saveSubtree(affectedFolders);
         affectedFolderIds.add(sourceParentId);
         affectedFolderIds.add(destinationId);
         invalidateListings(userId, affectedFolderIds);
@@ -251,24 +226,8 @@ public class ObjectMoveItemService {
             String ipAddress
     ) {
         UUID destinationId = destination == null ? null : destination.getId();
-        List<UUID> conflictingFileIds = destination == null
-                ? fileRepository.findRootConflicts(userId, name, excludedFileId)
-                : excludedFileId == null
-                ? fileRepository.findIdsInFolderWithName(userId, destinationId, name)
-                : fileRepository.findIdsInFolderWithNameExcludingFile(
-                userId,
-                destinationId,
-                name,
-                excludedFileId
-        );
-        List<FolderEntity> conflictingFolders = excludedFolderId == null
-                ? folderRepository.findSiblingsNamed(userId, destinationId, name)
-                : folderRepository.findSiblingsNamedExcludingFolder(
-                userId,
-                destinationId,
-                name,
-                excludedFolderId
-        );
+        var conflictingFileIds = fileStorage.conflictIds(userId, destinationId, name, excludedFileId);
+        var conflictingFolders = folderStorage.conflicts(userId, destinationId, name, excludedFolderId);
         if (conflictingFileIds.isEmpty() && conflictingFolders.isEmpty()) {
             return true;
         }
@@ -312,43 +271,16 @@ public class ObjectMoveItemService {
         return ObjectMoveStatus.CONFLICT;
     }
 
-    private static String validateFileName(String input) {
-        if (input == null || input.isBlank()) {
+    private static String validateName(String input, boolean file) {
+        if (NameValidator.validate(input, file).isPresent()) {
             throw new ObjectMoveException(ObjectMoveError.INVALID_REQUEST);
         }
-        String name = input.strip();
-        if (name.isBlank()
-                || ".".equals(name)
-                || "..".equals(name)
-                || name.indexOf('/') >= 0
-                || name.indexOf('\\') >= 0
-                || name.codePointCount(0, name.length()) > 255
-                || name.codePoints().anyMatch(Character::isISOControl)) {
-            throw new ObjectMoveException(ObjectMoveError.INVALID_REQUEST);
-        }
-        return name;
-    }
-
-    private static String validateFolderName(String input) {
-        if (input == null || input.isBlank()) {
-            throw new ObjectMoveException(ObjectMoveError.INVALID_REQUEST);
-        }
-        String name = input.strip();
-        if (name.isBlank()
-                || name.codePointCount(0, name.length()) > 255
-                || !name.codePoints().allMatch(codePoint ->
-                Character.isLetterOrDigit(codePoint)
-                        || codePoint == ' '
-                        || codePoint == '-'
-                        || codePoint == '_')) {
-            throw new ObjectMoveException(ObjectMoveError.INVALID_REQUEST);
-        }
-        return name;
+        return NameValidator.normalize(input);
     }
 
     private FolderEntity requireOwnedFolder(UUID folderId, UUID userId, ObjectMoveError missingError) {
-        FolderEntity folder = folderRepository.findByIdAndOwner_Id(folderId, userId)
-                .orElseThrow(() -> folderRepository.existsById(folderId)
+        FolderEntity folder = folderStorage.findOwned(folderId, userId)
+                .orElseThrow(() -> folderStorage.exists(folderId)
                         ? new ObjectMoveException(ObjectMoveError.ACCESS_DENIED)
                         : new ObjectMoveException(missingError));
         if (folder.isDeleted()) {
@@ -358,15 +290,13 @@ public class ObjectMoveItemService {
     }
 
     private ObjectMoveException missingOrForeignFile(UUID fileId) {
-        return fileRepository.existsById(fileId)
+        return fileStorage.exists(fileId)
                 ? new ObjectMoveException(ObjectMoveError.ACCESS_DENIED)
                 : new ObjectMoveException(ObjectMoveError.OBJECT_NOT_FOUND);
     }
 
     private void invalidateListings(UUID userId, Set<UUID> folderIds) {
-        folderIds.forEach(folderId -> cacheInvalidator.evictAfterCommit(
-                FolderService.cacheKey(userId, folderId)
-        ));
+        folderIds.forEach(folderId -> listings.invalidate(userId, folderId));
     }
 
 }

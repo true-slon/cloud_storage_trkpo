@@ -1,6 +1,8 @@
 package ru.trkpo.cloudstorage.persistence.repository;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -15,7 +17,7 @@ import java.util.UUID;
 
 public interface FileRepository extends JpaRepository<FileEntity, UUID> {
 
-    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<FileEntity> findByIdAndOwner_Id(UUID id, UUID ownerId);
 
     @Query("""
@@ -67,7 +69,7 @@ public interface FileRepository extends JpaRepository<FileEntity, UUID> {
             UUID ownerId,
             String name
     );
-    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT f FROM FileEntity f WHERE f.id IN :fileIds ORDER BY f.id")
     List<FileEntity> findByIdIn(@Param("fileIds") Collection<UUID> fileIds);
 
@@ -77,6 +79,8 @@ public interface FileRepository extends JpaRepository<FileEntity, UUID> {
             UPDATE FileEntity f
             SET f.previewStatus = :status, f.previewStorageKey = :storageKey
             WHERE f.id = :fileId AND f.storageObjectKey = :sourceKey
+              AND (f.previewStatus <> ru.trkpo.cloudstorage.persistence.entity.FilePreviewStatus.READY
+                   OR :storageKey IS NOT NULL)
             """)
     int updatePreviewStatus(
             @Param("fileId") UUID fileId,
@@ -87,7 +91,11 @@ public interface FileRepository extends JpaRepository<FileEntity, UUID> {
 
     Optional<FileEntity> findByIdAndOwner_IdAndDeletedFalse(UUID fileId, UUID ownerId);
 
-    @Modifying
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    Optional<FileEntity> findForPreviewByIdAndOwner_IdAndDeletedFalse(UUID fileId, UUID ownerId);
+
+    // A later move in the same batch must see the rows just sent to trash.
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             UPDATE FileEntity f
             SET f.deleted = true

@@ -25,7 +25,7 @@ public record FileItemResponse(
     public static FileItemResponse from(FileEntity file, UUID parentFolderId, String parentPath) {
         String fullName = file.getName();
         int extensionSeparator = fullName.lastIndexOf('.');
-        String fileName = extensionSeparator > 0
+        String fileName = extensionSeparator > 0 && extensionSeparator < fullName.length() - 1
                 ? fullName.substring(0, extensionSeparator)
                 : fullName;
         String fileExtension = extensionSeparator > 0 && extensionSeparator < fullName.length() - 1
@@ -48,7 +48,8 @@ public record FileItemResponse(
     }
 
     private static String categoryFor(String mimeType) {
-        return FileCategory.fromMimeType(mimeType).name();
+        FileCategory category = FileCategory.fromMimeType(mimeType);
+        return category == null ? null : category.name();
     }
 
     private static String appendPath(String parentPath, String name) {
