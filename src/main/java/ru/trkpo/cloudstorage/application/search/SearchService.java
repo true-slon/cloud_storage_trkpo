@@ -1,15 +1,15 @@
 package ru.trkpo.cloudstorage.application.search;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.trkpo.cloudstorage.application.filesystem.FileCategory;
 import ru.trkpo.cloudstorage.application.filesystem.FolderError;
 import ru.trkpo.cloudstorage.application.filesystem.FolderException;
+import ru.trkpo.cloudstorage.application.storage.FileStorage;
+import ru.trkpo.cloudstorage.application.storage.FolderStorage;
 import ru.trkpo.cloudstorage.persistence.entity.FileEntity;
 import ru.trkpo.cloudstorage.persistence.entity.FolderEntity;
-import ru.trkpo.cloudstorage.persistence.repository.FileFolderLinkRepository;
-import ru.trkpo.cloudstorage.persistence.repository.FileRepository;
-import ru.trkpo.cloudstorage.persistence.repository.FolderRepository;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -19,21 +19,11 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
+@RequiredArgsConstructor
 public class SearchService {
 
-    private final FolderRepository folderRepository;
-    private final FileRepository fileRepository;
-    private final FileFolderLinkRepository fileFolderLinkRepository;
-
-    public SearchService(
-            FolderRepository folderRepository,
-            FileRepository fileRepository,
-            FileFolderLinkRepository fileFolderLinkRepository
-    ) {
-        this.folderRepository = folderRepository;
-        this.fileRepository = fileRepository;
-        this.fileFolderLinkRepository = fileFolderLinkRepository;
-    }
+    private final FolderStorage folderStorage;
+    private final FileStorage fileStorage;
 
     @Transactional(readOnly = true)
     public List<SearchResultResponse> search(UUID userId, String query) {
@@ -58,13 +48,13 @@ public class SearchService {
 
         FolderEntity searchFolder = folderId == null
                 ? null
-                : folderRepository.findByIdAndOwner_Id(folderId, userId)
+                : folderStorage.findOwned(folderId, userId)
                         .filter(folder -> !folder.isDeleted())
                         .orElseThrow(() -> new FolderException(FolderError.TARGET_FOLDER_NOT_FOUND));
         String descendantPathPrefix = searchFolder == null ? null : searchFolder.getFullPath() + "/";
         String searchTerm = query.strip();
         var folders = category == null
-                ? folderRepository.findByOwner_IdAndDeletedFalseAndNameContainingIgnoreCaseOrderByNameAsc(
+                ? folderStorage.search(
                         userId,
                         searchTerm
                 )
@@ -74,7 +64,7 @@ public class SearchService {
                     .filter(folder -> folder.getFullPath().startsWith(descendantPathPrefix))
                     .toList();
         }
-        var files = fileRepository.findByOwner_IdAndDeletedFalseAndNameContainingIgnoreCaseOrderByNameAsc(
+        var files = fileStorage.search(
                         userId,
                         searchTerm
                 ).stream()
@@ -84,7 +74,7 @@ public class SearchService {
 
         Map<UUID, FolderEntity> parentFolders = files.isEmpty()
                 ? Map.of()
-                : fileFolderLinkRepository.findByFile_IdIn(
+                : fileStorage.locationsFor(
                                 files.stream().map(FileEntity::getId).toList()
                         ).stream()
                         .filter(link -> !link.getFolder().isDeleted())
