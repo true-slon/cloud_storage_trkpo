@@ -1,5 +1,6 @@
 package ru.trkpo.cloudstorage.application.auth;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -7,51 +8,34 @@ import ru.trkpo.cloudstorage.application.audit.OperationContext;
 import ru.trkpo.cloudstorage.application.audit.OperationLogService;
 import ru.trkpo.cloudstorage.application.port.ClockPort;
 import ru.trkpo.cloudstorage.application.port.IdGeneratorPort;
+import ru.trkpo.cloudstorage.application.storage.SessionStorage;
+import ru.trkpo.cloudstorage.application.storage.UserStorage;
 import ru.trkpo.cloudstorage.persistence.entity.UserSessionEntity;
-import ru.trkpo.cloudstorage.persistence.repository.UserRepository;
-import ru.trkpo.cloudstorage.persistence.repository.UserSessionRepository;
 
 import java.time.Duration;
 import java.util.UUID;
 
 @Service
+@RequiredArgsConstructor
 public class AuthService {
 
     private static final Duration SESSION_IDLE_TIMEOUT = Duration.ofDays(30);
     private static final int USER_AGENT_MAX_LENGTH = 512;
 
-    private final UserRepository userRepository;
-    private final UserSessionRepository userSessionRepository;
+    private final UserStorage userStorage;
+    private final SessionStorage sessionStorage;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenService tokenService;
     private final IdGeneratorPort idGenerator;
     private final ClockPort clock;
     private final OperationLogService operationLogService;
 
-    public AuthService(
-            UserRepository userRepository,
-            UserSessionRepository userSessionRepository,
-            PasswordEncoder passwordEncoder,
-            JwtTokenService tokenService,
-            IdGeneratorPort idGenerator,
-            ClockPort clock,
-            OperationLogService operationLogService
-    ) {
-        this.userRepository = userRepository;
-        this.userSessionRepository = userSessionRepository;
-        this.passwordEncoder = passwordEncoder;
-        this.tokenService = tokenService;
-        this.idGenerator = idGenerator;
-        this.clock = clock;
-        this.operationLogService = operationLogService;
-    }
-
     @Transactional
     public AuthTokenResponse login(String email, String password, String ipAddress, String userAgent) {
         if (email == null || email.isBlank() || password == null || password.isBlank()) {
             throw new AuthException(AuthError.INVALID_CREDENTIALS);
         }
-        var user = userRepository.findByEmailIgnoreCase(email.strip())
+        var user = userStorage.findByEmail(email.strip())
                 .filter(account -> passwordEncoder.matches(password, account.getPasswordHash()))
                 .orElseThrow(() -> new AuthException(AuthError.INVALID_CREDENTIALS));
 
@@ -68,7 +52,7 @@ public class AuthService {
                 now,
                 now.plus(SESSION_IDLE_TIMEOUT)
         );
-        userSessionRepository.saveAndFlush(session);
+        sessionStorage.save(session);
 
         operationLogService.recordSuccess(new OperationContext(
                 user.getId(),
@@ -85,7 +69,7 @@ public class AuthService {
         if (refreshToken == null || refreshToken.isBlank()) {
             throw new AuthException(AuthError.UNAUTHORIZED);
         }
-        var session = userSessionRepository.findByTokenHash(tokenService.hashRefreshToken(refreshToken))
+        var session = sessionStorage.lockByTokenHash(tokenService.hashRefreshToken(refreshToken))
                 .filter(candidate -> candidate.getRevokedAt() == null)
                 .orElseThrow(() -> new AuthException(AuthError.UNAUTHORIZED));
 
@@ -96,7 +80,7 @@ public class AuthService {
         }
 
         session.renew(now, now.plus(SESSION_IDLE_TIMEOUT));
-        userSessionRepository.saveAndFlush(session);
+        sessionStorage.save(session);
         var user = session.getUser();
         operationLogService.recordSuccess(new OperationContext(
                 user.getId(),
@@ -113,7 +97,7 @@ public class AuthService {
         if (refreshToken == null || refreshToken.isBlank()) {
             throw new AuthException(AuthError.UNAUTHORIZED);
         }
-        var session = userSessionRepository.findByTokenHash(tokenService.hashRefreshToken(refreshToken))
+        var session = sessionStorage.lockByTokenHash(tokenService.hashRefreshToken(refreshToken))
                 .filter(candidate -> candidate.getRevokedAt() == null)
                 .orElseThrow(() -> new AuthException(AuthError.UNAUTHORIZED));
         if (!session.getUser().getId().toString().equals(authenticatedUserId)) {
@@ -121,7 +105,7 @@ public class AuthService {
         }
 
         session.revoke(clock.now());
-        userSessionRepository.saveAndFlush(session);
+        sessionStorage.save(session);
         operationLogService.recordSuccess(new OperationContext(
                 session.getUser().getId(),
                 "USER_LOGOUT",
@@ -139,7 +123,7 @@ public class AuthService {
         } catch (IllegalArgumentException exception) {
             throw new AuthException(AuthError.UNAUTHORIZED);
         }
-        var user = userRepository.findById(id)
+        var user = userStorage.find(id)
                 .orElseThrow(() -> new AuthException(AuthError.UNAUTHORIZED));
         operationLogService.recordSuccess(new OperationContext(
                 user.getId(),

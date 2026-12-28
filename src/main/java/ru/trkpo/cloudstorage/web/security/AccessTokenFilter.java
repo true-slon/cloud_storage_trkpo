@@ -1,13 +1,12 @@
 package ru.trkpo.cloudstorage.web.security;
 
-import ru.trkpo.cloudstorage.persistence.repository.UserSessionRepository;
-import ru.trkpo.cloudstorage.application.port.ClockPort;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -16,35 +15,24 @@ import ru.trkpo.cloudstorage.application.audit.OperationLogService;
 import ru.trkpo.cloudstorage.application.auth.AuthError;
 import ru.trkpo.cloudstorage.application.auth.AuthenticatedUser;
 import ru.trkpo.cloudstorage.application.auth.JwtTokenService;
+import ru.trkpo.cloudstorage.application.port.ClockPort;
+import ru.trkpo.cloudstorage.application.storage.SessionStorage;
 import ru.trkpo.cloudstorage.web.api.ApiProblem;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 @Component
+@RequiredArgsConstructor
 public class AccessTokenFilter extends OncePerRequestFilter {
 
     public static final String AUTHENTICATED_USER_ID = AccessTokenFilter.class.getName() + ".userId";
 
     private final JwtTokenService tokenService;
-    private final UserSessionRepository sessions;
+    private final SessionStorage sessionStorage;
     private final ClockPort clock;
     private final ObjectMapper objectMapper;
     private final OperationLogService operationLogService;
-
-    public AccessTokenFilter(
-            JwtTokenService tokenService,
-            UserSessionRepository sessions,
-            ClockPort clock,
-            ObjectMapper objectMapper,
-            OperationLogService operationLogService
-    ) {
-        this.tokenService = tokenService;
-        this.sessions = sessions;
-        this.clock = clock;
-        this.objectMapper = objectMapper;
-        this.operationLogService = operationLogService;
-    }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
@@ -52,8 +40,7 @@ public class AccessTokenFilter extends OncePerRequestFilter {
         return path.startsWith("/actuator/")
                 || path.equals("/app/v1/auth/register") && "POST".equals(request.getMethod())
                 || path.equals("/app/v1/auth/login") && "POST".equals(request.getMethod())
-                || path.equals("/app/v1/auth/refresh") && "POST".equals(request.getMethod())
-                || path.startsWith("/app/v4/public/share/");
+                || path.equals("/app/v1/auth/refresh") && "POST".equals(request.getMethod());
     }
 
     @Override
@@ -70,7 +57,7 @@ public class AccessTokenFilter extends OncePerRequestFilter {
 
         try {
             AuthenticatedUser user = tokenService.parseAccessToken(authorization.substring(7));
-            if (!sessions.existsByIdAndUser_IdAndRevokedAtIsNullAndExpiresAtAfter(
+            if (!sessionStorage.isActive(
                     user.sessionId(), user.userId(), clock.now())) {
                 unauthorized(request, response);
                 return;
@@ -92,12 +79,6 @@ public class AccessTokenFilter extends OncePerRequestFilter {
         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        objectMapper.writeValue(response.getOutputStream(), new ApiProblem(
-                "about:blank",
-                "Unauthorized",
-                HttpServletResponse.SC_UNAUTHORIZED,
-                error.detail(),
-                error.code()
-        ));
+        objectMapper.writeValue(response.getOutputStream(), ApiProblem.from(error));
     }
 }
